@@ -38,6 +38,12 @@
 </header>
 <main>
   <div class="card">
+    <h2>Before every write</h2>
+    <p>Unplug the deck. Hold BOOT, plug in the USB cable, press and release RESET, then let go of BOOT. Do this before INSTALL and before each SEND TO DECK.</p>
+    <p class="soft">If the deck does not restart on its own after a write, press RESET.</p>
+  </div>
+
+  <div class="card">
     <h2>Install Dick Deck OS</h2>
     <p>Plug the deck in with a USB cable and press INSTALL.</p>
     <button id="installBtn">INSTALL</button>
@@ -47,7 +53,7 @@
 
   <div class="card">
     <h2>Games</h2>
-    <p class="soft">Pick a slot and press SEND TO DECK. On the deck, tap the game to play. Hold BOOT for three seconds to go back to the menu.</p>
+    <p class="soft">SEND TO DECK puts the game in the next free slot, or over the same game if it is already on the deck. The deck holds fourteen games. On the deck, tap a game to play it. Tap MENU on the game's title screen, press RESET, or hold BOOT for three seconds to go back to the menu.</p>
     <div id="games"></div>
   </div>
 
@@ -71,20 +77,18 @@
     { url: "dickdeck-boot-app0.bin", address: 0xe000 },
     { url: "dickdeck-os.bin", address: 0x10000 }
   ];
-  const SLOTS = [
-    { name: "SLOT A", address: 0x190000 },
-    { name: "SLOT B", address: 0x310000 },
-    { name: "SLOT C", address: 0x490000 },
-    { name: "SLOT D", address: 0x610000 }
-  ];
-  const SLOT_SIZE = 0x180000;
+  // must match firmware/dickdeck/partitions.csv
+  const CAT_ADDR = 0xD0000;
+  const SLOT_BASE = 0xE0000;
+  const SLOT_SIZE = 0x80000;
+  const NSLOT = 14;
   const GAMES = [
-    { name: "Ascend", letter: "A", color: "#e84828", slot: 0, url: "https://ascend-pearl-ten.vercel.app/mini/ascend-mini-app.bin", blurb: "Endless climbing. Tilt to steer, tap or flick to jump." }
+    { name: "Ascend", letter: "A", color: "#e84828", url: "https://ascend-pearl-ten.vercel.app/mini/ascend-mini-app.bin", blurb: "Endless climbing. Tilt to steer, tap or flick to jump." }
   ];
 
   // Writes files to the deck over USB with esptool-js, then restarts it.
   // Every write goes through this one function: the menu install and every game send.
-  async function writeDeck(files, show) {
+  async function writeDeck(files, show, plan) {
     if (!("serial" in navigator)) throw new Error("this browser cannot reach USB boards, open this page in Chrome");
     let port;
     try { port = await navigator.serial.requestPort(); } catch (e) { throw new Error("no deck picked"); }
@@ -116,6 +120,7 @@
       throw lastErr || new Error("the deck did not answer");
     }
     try {
+      if (plan) files = await plan(loader);
       const total = files.reduce((a, f) => a + f.data.length, 0);
       const before = files.map((f, i) => files.slice(0, i).reduce((a, g) => a + g.data.length, 0));
       await loader.writeFlash({
@@ -170,14 +175,12 @@
     const box = document.createElement("div");
     box.innerHTML =
       '<div class="game"><div class="icon"></div><div class="info"><div class="nm"></div><div class="soft"></div></div></div>' +
-      '<div class="row"><select></select><button>SEND TO DECK</button></div>' +
+      '<div class="row"><button>SEND TO DECK</button></div>' +
       '<div class="bar"><i></i></div><div class="log"></div>';
     box.querySelector(".icon").textContent = g.letter;
     box.querySelector(".icon").style.background = g.color;
     box.querySelector(".nm").textContent = g.name;
     box.querySelector(".info .soft").textContent = g.blurb;
-    const sel = box.querySelector("select");
-    SLOTS.forEach((s, i) => { const o = document.createElement("option"); o.value = i; o.textContent = s.name; if (i === g.slot) o.selected = true; sel.append(o); });
     const bar = box.querySelector(".bar");
     const log = box.querySelector(".log");
     bar.id = "gBar" + gi;
@@ -191,9 +194,29 @@
         const data = await getBin(g.url);
         if (data[0] !== 0xE9) throw new Error("that download is not a game image");
         if (data.length > SLOT_SIZE) throw new Error("the game is bigger than a slot");
-        const slot = SLOTS[+sel.value];
-        await writeDeck([{ address: slot.address, data }], show);
-        show(g.name + " is in " + slot.name + ". Tap it on the deck's menu.", null);
+        await writeDeck([], show, async (loader) => {
+          show("Reading the deck's game list.", 0);
+          const cat = new Uint8Array(4096);
+          const old = await loader.readFlash(CAT_ADDR, 4096);
+          const valid = String.fromCharCode(...old.slice(0, 6)) === "DDCAT1";
+          if (valid) cat.set(old.slice(0, 4096));
+          cat.set(new TextEncoder().encode("DDCAT1"), 0);
+          const nameAt = (i) => { let t = ""; for (let k = 0; k < 31; k++) { const c = cat[32 + i * 32 + k]; if (c < 32 || c > 126) break; t += String.fromCharCode(c); } return t; };
+          let pick = -1;
+          let firstFree = -1;
+          for (let i = 0; i < NSLOT; i++) {
+            const head = await loader.readFlash(SLOT_BASE + i * SLOT_SIZE, 16);
+            const used = head[0] === 0xE9;
+            if (used && valid && nameAt(i).toUpperCase() === g.name.toUpperCase()) { pick = i; break; }
+            if (!used && firstFree < 0) firstFree = i;
+          }
+          if (pick < 0) pick = firstFree;
+          if (pick < 0) throw new Error("the deck is full");
+          for (let k = 0; k < 32; k++) cat[32 + pick * 32 + k] = 0;
+          cat.set(new TextEncoder().encode(g.name.slice(0, 31)), 32 + pick * 32);
+          return [{ address: SLOT_BASE + pick * SLOT_SIZE, data }, { address: CAT_ADDR, data: cat }];
+        });
+        show(g.name + " is on the deck. Tap it on the deck's menu.", null);
       } catch (e) {
         show("Sending stopped: " + (e && e.message ? e.message : e) + ".", null);
       } finally {

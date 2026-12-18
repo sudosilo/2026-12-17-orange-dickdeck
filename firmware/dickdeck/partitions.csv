@@ -1,10 +1,21 @@
-# Dick Deck layout for the 8MB ESP32-C6 touch board: the menu plus four game slots
+# Dick Deck layout for the 8MB ESP32-C6 touch board: the menu, a game name catalog and fourteen game slots
 # Name,   Type, SubType,  Offset,   Size
 nvs,      data, nvs,      0x9000,   0x5000
 otadata,  data, ota,      0xe000,   0x2000
-factory,  app,  factory,  0x10000,  0x180000
-ota_0,    app,  ota_0,    0x190000, 0x180000
-ota_1,    app,  ota_1,    0x310000, 0x180000
-ota_2,    app,  ota_2,    0x490000, 0x180000
-ota_3,    app,  ota_3,    0x610000, 0x180000
-coredump, data, coredump, 0x790000, 0x10000
+factory,  app,  factory,  0x10000,  0xC0000
+ddcat,    data, 0x40,     0xD0000,  0x10000
+ota_0,   app,  ota_0,   0xE0000, 0x80000
+ota_1,   app,  ota_1,   0x160000, 0x80000
+ota_2,   app,  ota_2,   0x1E0000, 0x80000
+ota_3,   app,  ota_3,   0x260000, 0x80000
+ota_4,   app,  ota_4,   0x2E0000, 0x80000
+ota_5,   app,  ota_5,   0x360000, 0x80000
+ota_6,   app,  ota_6,   0x3E0000, 0x80000
+ota_7,   app,  ota_7,   0x460000, 0x80000
+ota_8,   app,  ota_8,   0x4E0000, 0x80000
+ota_9,   app,  ota_9,   0x560000, 0x80000
+ota_10,  app,  ota_10,  0x5E0000, 0x80000
+ota_11,  app,  ota_11,  0x660000, 0x80000
+ota_12,  app,  ota_12,  0x6E0000, 0x80000
+ota_13,  app,  ota_13,  0x760000, 0x80000
+coredump, data, coredump, 0x7E0000, 0x10000

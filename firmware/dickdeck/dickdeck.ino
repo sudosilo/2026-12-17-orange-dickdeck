@@ -2,19 +2,19 @@
 // Boot menu for the Dick Deck, the world's smallest deck
 // (Waveshare ESP32-C6-Touch-LCD-1.47, 8MB flash).
 //
-// Flash holds the menu (factory partition) and four game slots (ota_0 to ota_3).
-// The Dick Deck site writes a game straight into a slot over USB, the same way it installs this menu.
-// The menu reads each slot, shows the games it finds, and boots the one you tap.
+// Flash holds the menu (factory partition), a name catalog (ddcat) and fourteen game slots (ota_0 to ota_13).
+// The Dick Deck site writes a game straight into a free slot over USB and writes its name into the catalog.
+// Catalog: 4096 bytes at the start of ddcat. Bytes 0 to 7 hold DDCAT1, then 32 bytes per slot with the name.
+// The menu lists every slot that holds a game and boots the one you tap.
 // A game finds its way back by setting the factory partition as the boot partition
-// (Ascend Mini does this at start, so any reset or a three second BOOT hold returns here).
-// A game names itself by carrying the text DDNAME:<name> in its image.
+// (Ascend Mini does this at start, so any reset, its MENU button or a three second BOOT hold returns here).
 
 #include <Arduino_GFX_Library.h>
 #include <Wire.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 
-#define OS_VERSION "4"
+#define OS_VERSION "5"
 
 #define SW 172
 #define SH 320
@@ -32,7 +32,7 @@
 #define PIN_TP_INT 21
 #define TOUCH_ADDR 0x63
 
-#define NSLOT 4
+#define NSLOT 14
 
 Arduino_DataBus *bus = nullptr;
 Arduino_GFX *panel = nullptr;
@@ -142,61 +142,34 @@ void touchRead() {
 // ---------- slots ----------
 struct Slot {
   const esp_partition_t *part;
-  bool game;
   char name[25];
 };
-Slot slots[NSLOT];
-const char SLOT_LETTER[NSLOT] = { 'A', 'B', 'C', 'D' };
-
-// Looks for DDNAME:<name> in the first part of the image.
-bool findName(const esp_partition_t *p, char *out, size_t outLen) {
-  static uint8_t buf[4096 + 32];
-  const char *tag = "DDNAME:";
-  const size_t tagLen = 7;
-  size_t limit = min((size_t)p->size, (size_t)(768 * 1024));
-  size_t carry = 0;
-  for (size_t off = 0; off < limit; off += 4096) {
-    if (esp_partition_read(p, off, buf + carry, 4096) != ESP_OK) return false;
-    size_t len = carry + 4096;
-    for (size_t i = 0; i + tagLen < len; i++) {
-      if (memcmp(buf + i, tag, tagLen) == 0) {
-        size_t k = 0;
-        size_t j = i + tagLen;
-        while (j < len && k + 1 < outLen) {
-          char c = (char)buf[j++];
-          if (c < 32 || c > 126) break;
-          out[k++] = c;
-        }
-        out[k] = 0;
-        if (k > 0) return true;
-      }
-    }
-    carry = 31;
-    memmove(buf, buf + len - carry, carry);
-  }
-  return false;
-}
+Slot games[NSLOT];
+int nGames = 0;
 
 void scanSlots() {
+  nGames = 0;
+  static uint8_t cat[32 + NSLOT * 32];
+  bool haveCat = false;
+  const esp_partition_t *cp = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "ddcat");
+  if (cp && esp_partition_read(cp, 0, cat, sizeof(cat)) == ESP_OK && memcmp(cat, "DDCAT1", 6) == 0) haveCat = true;
   for (int i = 0; i < NSLOT; i++) {
-    Slot &s = slots[i];
-    s.part = esp_partition_find_first(ESP_PARTITION_TYPE_APP, (esp_partition_subtype_t)(ESP_PARTITION_SUBTYPE_APP_OTA_0 + i), NULL);
-    s.game = false;
-    snprintf(s.name, sizeof(s.name), "SLOT %c", SLOT_LETTER[i]);
-    if (!s.part) continue;
+    const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_APP, (esp_partition_subtype_t)(ESP_PARTITION_SUBTYPE_APP_OTA_0 + i), NULL);
+    if (!p) continue;
     uint8_t magic = 0;
-    if (esp_partition_read(s.part, 0, &magic, 1) != ESP_OK || magic != 0xE9) continue;
+    if (esp_partition_read(p, 0, &magic, 1) != ESP_OK || magic != 0xE9) continue;
     esp_app_desc_t desc;
-    if (esp_ota_get_partition_description(s.part, &desc) != ESP_OK) continue;
-    s.game = true;
-    char nm[25];
-    if (findName(s.part, nm, sizeof(nm))) {
-      for (char *c = nm; *c; c++) *c = toupper(*c);
-      strncpy(s.name, nm, sizeof(s.name) - 1);
-      s.name[sizeof(s.name) - 1] = 0;
-    } else {
-      snprintf(s.name, sizeof(s.name), "GAME %c", SLOT_LETTER[i]);
+    if (esp_ota_get_partition_description(p, &desc) != ESP_OK) continue;
+    Slot &g = games[nGames++];
+    g.part = p;
+    g.name[0] = 0;
+    if (haveCat) {
+      const char *nm = (const char *)cat + 32 + i * 32;
+      size_t k = 0;
+      while (k < sizeof(g.name) - 1 && k < 31 && nm[k] >= 32 && nm[k] <= 126) { g.name[k] = toupper(nm[k]); k++; }
+      g.name[k] = 0;
     }
+    if (!g.name[0]) strcpy(g.name, "GAME");
   }
 }
 
@@ -229,13 +202,37 @@ void splash() {
 }
 
 #define LIST_TOP 70
-#define ROW_H 60
-const uint16_t SLOT_COLOR[NSLOT] = { rgb(232, 72, 40), rgb(40, 140, 230), rgb(60, 170, 90), rgb(160, 80, 200) };
+#define ROW_H 56
+const uint16_t PAL[6] = { rgb(232, 72, 40), rgb(40, 140, 230), rgb(60, 170, 90), rgb(160, 80, 200), rgb(240, 150, 30), rgb(20, 160, 160) };
 
+float scrollY = 0, scrollV = 0;
 int pressed = -1;
 
 void drawMenu() {
   cv->fillScreen(C_BG);
+  for (int i = 0; i < nGames; i++) {
+    int y = LIST_TOP + i * ROW_H - (int)scrollY;
+    if (y < LIST_TOP - ROW_H || y > SH) continue;
+    Slot &g = games[i];
+    cv->fillRoundRect(8, y + 3, SW - 16, ROW_H - 6, 8, pressed == i ? C_LINE : C_CARD);
+    cv->drawRoundRect(8, y + 3, SW - 16, ROW_H - 6, 8, C_LINE);
+    cv->fillRoundRect(14, y + 9, 38, 38, 7, PAL[i % 6]);
+    cv->setTextColor(0xFFFF);
+    cv->setTextSize(3);
+    cv->setCursor(24, y + 17);
+    cv->print(g.name[0]);
+    cv->setTextSize(1);
+    cv->setTextColor(C_INK);
+    cv->setCursor(60, y + 18);
+    char shown[17];
+    strncpy(shown, g.name, 16);
+    shown[16] = 0;
+    cv->print(shown);
+    cv->setTextColor(C_SOFT);
+    cv->setCursor(60, y + 32);
+    cv->print("TAP TO PLAY");
+  }
+  cv->fillRect(0, 0, SW, LIST_TOP, C_BG);
   cv->setTextSize(3);
   cv->setTextColor(C_BRAND);
   cv->setCursor(10, 14);
@@ -244,55 +241,27 @@ void drawMenu() {
   cv->setCursor(90, 14);
   cv->print("DECK");
   cv->drawFastHLine(10, 46, SW - 20, C_BRAND2);
-  int n = 0;
-  for (int i = 0; i < NSLOT; i++) if (slots[i].game) n++;
-  char count[12];
-  snprintf(count, sizeof(count), n == 1 ? "%d GAME" : "%d GAMES", n);
+  char count[24];
+  snprintf(count, sizeof(count), nGames == 1 ? "%d GAME" : "%d GAMES", nGames);
   cv->setTextSize(1);
   cv->setTextColor(C_SOFT);
   cv->setCursor(10, 54);
   cv->print(count);
-
-  for (int i = 0; i < NSLOT; i++) {
-    Slot &s = slots[i];
-    int y = LIST_TOP + i * ROW_H;
-    bool down = (pressed == i);
-    cv->fillRoundRect(8, y + 4, SW - 16, ROW_H - 8, 8, down ? C_LINE : C_CARD);
-    cv->drawRoundRect(8, y + 4, SW - 16, ROW_H - 8, 8, C_LINE);
-    uint16_t c = s.game ? SLOT_COLOR[i] : C_LINE;
-    cv->fillRoundRect(14, y + 11, 38, 38, 7, c);
-    cv->setTextColor(0xFFFF);
-    cv->setTextSize(3);
-    cv->setCursor(24, y + 19);
-    cv->print(s.game ? s.name[0] : SLOT_LETTER[i]);
-    cv->setTextSize(1);
-    cv->setTextColor(s.game ? C_INK : C_SOFT);
-    cv->setCursor(60, y + 20);
-    char shown[17];
-    strncpy(shown, s.name, 16);
-    shown[16] = 0;
-    cv->print(shown);
-    cv->setTextColor(C_SOFT);
-    cv->setCursor(60, y + 34);
-    cv->print(s.game ? "TAP TO PLAY" : "EMPTY");
-  }
-  if (n == 0) {
-    textC("SEND A GAME FROM THE", SH - 30, 1, C_SOFT);
-    textC("DICK DECK SITE OVER USB", SH - 18, 1, C_SOFT);
-  } else {
-    textC("OS v" OS_VERSION, SH - 14, 1, C_LINE);
+  if (nGames == 0) {
+    textC("SEND A GAME FROM THE", 150, 1, C_SOFT);
+    textC("DICK DECK SITE OVER USB", 164, 1, C_SOFT);
   }
   cv->flush();
 }
 
 void boot(int i) {
-  Slot &s = slots[i];
+  Slot &g = games[i];
   cv->fillScreen(C_BG);
   drawLogo(60);
-  textC(s.name, 180, 2, C_INK);
+  textC(g.name, 180, 2, C_INK);
   textC("STARTING", 210, 1, C_SOFT);
   cv->flush();
-  if (esp_ota_set_boot_partition(s.part) == ESP_OK) {
+  if (esp_ota_set_boot_partition(g.part) == ESP_OK) {
     delay(250);
     ESP.restart();
   }
@@ -331,14 +300,9 @@ void setup() {
 }
 
 bool wasDown = false;
-int downSlot = -1;
+int downY = 0, lastY = 0;
+bool dragged = false;
 uint32_t lastFrame = 0;
-
-int slotAt(int x, int y) {
-  if (y < LIST_TOP || x < 8 || x > SW - 8) return -1;
-  int i = (y - LIST_TOP) / ROW_H;
-  return (i >= 0 && i < NSLOT) ? i : -1;
-}
 
 void loop() {
   uint32_t now = millis();
@@ -346,18 +310,29 @@ void loop() {
   lastFrame = now;
 
   touchRead();
+  float maxScroll = max(0, nGames * ROW_H - (SH - LIST_TOP));
   if (touchDown) {
-    if (!wasDown) downSlot = slotAt(touchX, touchY);
-    pressed = (slotAt(touchX, touchY) == downSlot) ? downSlot : -1;
+    if (!wasDown) { downY = lastY = touchY; dragged = false; scrollV = 0; }
+    if (abs(touchY - downY) > 8) dragged = true;
+    if (dragged) { scrollV = -(touchY - lastY); scrollY += scrollV; pressed = -1; }
+    else if (downY > LIST_TOP) {
+      int idx = (int)((downY - LIST_TOP + scrollY) / ROW_H);
+      pressed = (idx >= 0 && idx < nGames) ? idx : -1;
+    }
+    lastY = touchY;
   } else {
-    if (wasDown && pressed >= 0 && slots[pressed].game) {
+    if (wasDown && !dragged && pressed >= 0) {
       int pick = pressed;
       pressed = -1;
       boot(pick);
     }
     pressed = -1;
-    downSlot = -1;
+    scrollY += scrollV;
+    scrollV *= 0.9f;
+    if (fabsf(scrollV) < 0.2f) scrollV = 0;
   }
+  if (scrollY < 0) { scrollY = 0; scrollV = 0; }
+  if (scrollY > maxScroll) { scrollY = maxScroll; scrollV = 0; }
   wasDown = touchDown;
   drawMenu();
 }

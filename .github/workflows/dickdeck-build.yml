@@ -34,7 +34,7 @@ jobs:
         run: |
           arduino-cli compile \
             --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
-            --build-property upload.maximum_size=1572864 \
+            --build-property upload.maximum_size=786432 \
             --output-dir build \
             firmware/dickdeck
           ls -la build
@@ -43,9 +43,10 @@ jobs:
         run: |
           GEN=$(find ~/.arduino15 -name gen_esp32part.py | head -1)
           python3 "$GEN" build/dickdeck.ino.partitions.bin | tee table.txt
-          grep -q "factory,app,factory,0x10000" table.txt
-          grep -q "ota_0,app,ota_0,0x190000" table.txt
-          grep -q "ota_3,app,ota_3,0x610000" table.txt
+          grep -q "factory,app,factory,0x10000,768K" table.txt
+          grep -q "^ddcat,data,.*,0xd0000," table.txt
+          grep -q "ota_0,app,ota_0,0xe0000" table.txt
+          grep -q "ota_13,app,ota_13,0x760000" table.txt
 
       - name: Assemble site
         run: |
