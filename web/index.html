@@ -89,11 +89,33 @@
     let port;
     try { port = await navigator.serial.requestPort(); } catch (e) { throw new Error("no deck picked"); }
     const { ESPLoader, Transport } = await import("https://cdn.jsdelivr.net/npm/esptool-js@0.5.4/bundle.js");
-    const transport = new Transport(port, false);
+    // The deck restarts its USB port while it drops into flashing mode, and Android's USB bridge
+    // can still be busy from the last session, so the connection is tried up to four times.
+    let transport = null;
+    let loader = null;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 4 && !loader; attempt++) {
+      if (attempt > 0) {
+        show("Waiting for the deck's USB port.", 0);
+        if (transport) await within(transport.disconnect(), 3000);
+        try { await within(port.close(), 2000); } catch (e) {}
+        await sleep(1500 * attempt);
+      }
+      try {
+        transport = new Transport(port, false);
+        const l = new ESPLoader({ transport, baudrate: 115200, romBaudrate: 115200, terminal: { clean() {}, writeLine() {}, write() {} } });
+        show("Connecting to the deck.", 0);
+        await l.main();
+        loader = l;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (!loader) {
+      if (transport) await within(transport.disconnect(), 3000);
+      throw lastErr || new Error("the deck did not answer");
+    }
     try {
-      const loader = new ESPLoader({ transport, baudrate: 115200, romBaudrate: 115200, terminal: { clean() {}, writeLine() {}, write() {} } });
-      show("Connecting to the deck.", 0);
-      await loader.main();
       const total = files.reduce((a, f) => a + f.data.length, 0);
       const before = files.map((f, i) => files.slice(0, i).reduce((a, g) => a + g.data.length, 0));
       await loader.writeFlash({
@@ -107,7 +129,8 @@
       show("Written. Restarting the deck.", 1);
       await within(loader.after("hard_reset", true), 3000);
     } finally {
-      await within(transport.disconnect(), 2000);
+      await within(transport.disconnect(), 4000);
+      try { await within(port.close(), 2000); } catch (e) {}
     }
   }
 
