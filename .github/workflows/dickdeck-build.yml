@@ -111,6 +111,33 @@ jobs:
             games/petdeck
           ls -la build-pet
 
+      - name: Compile Finger Lifting Champion
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=524288 \
+            --output-dir build-finger \
+            games/fingerlift
+          ls -la build-finger
+
+      - name: Compile FogWarren
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=524288 \
+            --output-dir build-fog \
+            games/fogwarren
+          ls -la build-fog
+
+      - name: Compile Rogue Rail
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=524288 \
+            --output-dir build-rogue \
+            games/roguerail
+          ls -la build-rogue
+
       - name: Check the partition table has the menu and game slots
         run: |
           GEN=$(find ~/.arduino15 -name gen_esp32part.py | head -1)
@@ -136,6 +163,9 @@ jobs:
           cp build-mad/madness.ino.bin site/games/madness.bin
           cp build-fart/fartman.ino.bin site/games/fartman.bin
           cp build-pet/petdeck.ino.bin site/games/petdeck.bin
+          cp build-finger/fingerlift.ino.bin site/games/fingerlift.bin
+          cp build-fog/fogwarren.ino.bin site/games/fogwarren.bin
+          cp build-rogue/roguerail.ino.bin site/games/roguerail.bin
           cp web/* site/
           ls -la site
 
