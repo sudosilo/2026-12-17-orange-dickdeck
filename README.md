@@ -6,8 +6,6 @@ A web page installs the deck system over USB, then sends games to the deck one a
 
 Live at sudosilo.github.io/2026-12-17-orange-dickdeck/
 
-This app is checked every morning by Control Troll.
-
 Latest change. Created Dick Deck, a handheld game deck with a boot menu, SD game loading and a web page that installs it and sends games over USB. The deck system went through six versions with fourteen game slots, a scrolling menu, an owner name on the start screen and steadier USB writes with a clear message when the deck does not answer. Added Final Victor with tilt steering and saved top five scores, then FAIRING Mini, Ore Hauler Mini, BIRDIXEL Mini, Pancakes, Madness, Fart Man, Pet Deck, Finger Lifting Champion, FogWarren, Rogue Rail and Brick Breaker.
 
 See CHANGELOG.md for the full history.
