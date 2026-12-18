@@ -20,6 +20,7 @@
   .soft { color: #786e6e; font-size: 14px; }
   button { font: 16px system-ui, sans-serif; padding: 12px 20px; border-radius: 10px; border: 2px solid #e84828; background: #e84828; color: #fff; cursor: pointer; }
   button:disabled { opacity: 0.5; }
+  input { font: 16px system-ui, sans-serif; padding: 10px; border-radius: 10px; border: 2px solid #ebdccd; background: #fff; color: #1e1e28; width: 150px; text-transform: uppercase; }
   select { font: 16px system-ui, sans-serif; padding: 10px; border-radius: 10px; border: 2px solid #ebdccd; background: #fff; color: #1e1e28; }
   .game { display: flex; align-items: center; gap: 14px; padding: 10px 0; }
   .icon { width: 48px; height: 48px; border-radius: 10px; color: #fff; display: flex; align-items: center; justify-content: center; font: 28px monospace; flex: none; }
@@ -49,6 +50,14 @@
     <button id="installBtn">INSTALL</button>
     <div class="bar" id="osBar"><i></i></div>
     <div class="log" id="osLog"></div>
+  </div>
+
+  <div class="card">
+    <h2>Deck name</h2>
+    <p class="soft">The name shown on the deck's start screen and menu, in place of DICK.</p>
+    <div class="row"><input id="ownerName" maxlength="12" placeholder="DICK" autocomplete="off" spellcheck="false"><button id="nameBtn">SET NAME</button></div>
+    <div class="bar" id="nameBar"><i></i></div>
+    <div class="log" id="nameLog"></div>
   </div>
 
   <div class="card">
@@ -155,6 +164,38 @@
     };
   }
 
+  // reads the deck's catalog sector, or starts a blank one
+  async function readCatalog(loader) {
+    const cat = new Uint8Array(4096);
+    const old = await loader.readFlash(CAT_ADDR, 4096);
+    const valid = String.fromCharCode(...old.slice(0, 6)) === "DDCAT1";
+    if (valid) cat.set(old.slice(0, 4096));
+    cat.set(new TextEncoder().encode("DDCAT1"), 0);
+    return { cat, valid };
+  }
+
+  $("nameBtn").onclick = async () => {
+    const btn = $("nameBtn");
+    const show = shower("nameBar", "nameLog");
+    const name = $("ownerName").value.toUpperCase().replace(/[^A-Z0-9 ]/g, "").trim().slice(0, 12);
+    $("ownerName").value = name;
+    btn.disabled = true;
+    try {
+      await writeDeck([], show, async (loader) => {
+        show("Reading the deck.", 0);
+        const { cat } = await readCatalog(loader);
+        for (let k = 8; k < 24; k++) cat[k] = 0;
+        cat.set(new TextEncoder().encode(name), 8);
+        return [{ address: CAT_ADDR, data: cat }];
+      });
+      show("The deck is now " + (name || "DICK") + " DECK.", null);
+    } catch (e) {
+      show("Name not set: " + (e && e.message ? e.message : e) + ".", null);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
   $("installBtn").onclick = async () => {
     const btn = $("installBtn");
     const show = shower("osBar", "osLog");
@@ -197,11 +238,7 @@
         if (data.length > SLOT_SIZE) throw new Error("the game is bigger than a slot");
         await writeDeck([], show, async (loader) => {
           show("Reading the deck's game list.", 0);
-          const cat = new Uint8Array(4096);
-          const old = await loader.readFlash(CAT_ADDR, 4096);
-          const valid = String.fromCharCode(...old.slice(0, 6)) === "DDCAT1";
-          if (valid) cat.set(old.slice(0, 4096));
-          cat.set(new TextEncoder().encode("DDCAT1"), 0);
+          const { cat, valid } = await readCatalog(loader);
           const nameAt = (i) => { let t = ""; for (let k = 0; k < 31; k++) { const c = cat[32 + i * 32 + k]; if (c < 32 || c > 126) break; t += String.fromCharCode(c); } return t; };
           let pick = -1;
           let firstFree = -1;

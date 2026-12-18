@@ -4,7 +4,8 @@
 //
 // Flash holds the menu (factory partition), a name catalog (ddcat) and fourteen game slots (ota_0 to ota_13).
 // The Dick Deck site writes a game straight into a free slot over USB and writes its name into the catalog.
-// Catalog: 4096 bytes at the start of ddcat. Bytes 0 to 7 hold DDCAT1, then 32 bytes per slot with the name.
+// Catalog: 4096 bytes at the start of ddcat. Bytes 0 to 7 hold DDCAT1, bytes 8 to 23 the deck's owner name
+// (shown as <NAME> DECK, DICK when blank), then from byte 32 one 32 byte game name per slot.
 // The menu lists every slot that holds a game and boots the one you tap.
 // A game finds its way back by setting the factory partition as the boot partition
 // (Ascend Mini does this at start, so any reset, its MENU button or a three second BOOT hold returns here).
@@ -14,7 +15,7 @@
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 
-#define OS_VERSION "5"
+#define OS_VERSION "6"
 
 #define SW 172
 #define SH 320
@@ -146,6 +147,7 @@ struct Slot {
 };
 Slot games[NSLOT];
 int nGames = 0;
+char owner[17] = "DICK";
 
 void scanSlots() {
   nGames = 0;
@@ -153,6 +155,14 @@ void scanSlots() {
   bool haveCat = false;
   const esp_partition_t *cp = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "ddcat");
   if (cp && esp_partition_read(cp, 0, cat, sizeof(cat)) == ESP_OK && memcmp(cat, "DDCAT1", 6) == 0) haveCat = true;
+  if (haveCat) {
+    char nm[17];
+    size_t k = 0;
+    while (k < 16 && cat[8 + k] >= 32 && cat[8 + k] <= 126) { nm[k] = toupper(cat[8 + k]); k++; }
+    nm[k] = 0;
+    while (k > 0 && nm[k - 1] == ' ') nm[--k] = 0;
+    if (k > 0) strcpy(owner, nm);
+  }
   for (int i = 0; i < NSLOT; i++) {
     const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_APP, (esp_partition_subtype_t)(ESP_PARTITION_SUBTYPE_APP_OTA_0 + i), NULL);
     if (!p) continue;
@@ -182,8 +192,14 @@ void textC(const char *s, int y, uint8_t size, uint16_t col) {
   cv->print(s);
 }
 
+uint8_t fitSize(const char *s, int maxSize) {
+  int n = strlen(s);
+  for (int sz = maxSize; sz > 1; sz--) if (n * 6 * sz <= SW - 8) return sz;
+  return 1;
+}
+
 void drawLogo(int y) {
-  textC("DICK", y, 4, C_BRAND);
+  textC(owner, y + (4 - fitSize(owner, 4)) * 4, fitSize(owner, 4), C_BRAND);
   textC("DECK", y + 34, 4, C_INK);
   textC("THE WORLD'S SMALLEST DECK", y + 72, 1, C_SOFT);
 }
@@ -233,13 +249,19 @@ void drawMenu() {
     cv->print("TAP TO PLAY");
   }
   cv->fillRect(0, 0, SW, LIST_TOP, C_BG);
-  cv->setTextSize(3);
+  // header: <NAME> DECK on one line, shrunk to fit
+  char title[24];
+  snprintf(title, sizeof(title), "%s DECK", owner);
+  uint8_t ts = fitSize(title, 3);
+  int tw = strlen(title) * 6 * ts;
+  int tx = (SW - tw) / 2;
+  int ty = 14 + (3 - ts) * 4;
+  cv->setTextSize(ts);
   cv->setTextColor(C_BRAND);
-  cv->setCursor(10, 14);
-  cv->print("DICK");
+  cv->setCursor(tx, ty);
+  cv->print(owner);
   cv->setTextColor(C_INK);
-  cv->setCursor(90, 14);
-  cv->print("DECK");
+  cv->print(" DECK");
   cv->drawFastHLine(10, 46, SW - 20, C_BRAND2);
   char count[24];
   snprintf(count, sizeof(count), nGames == 1 ? "%d GAME" : "%d GAMES", nGames);
