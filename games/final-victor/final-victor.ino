@@ -1,6 +1,7 @@
 // Final Victor for the Dick Deck (Waveshare ESP32-C6-Touch-LCD-1.47)
 // Port of the browser game sudosilo/final-vector: eat what is smaller than you, dodge what is bigger.
-// Things drift in from the right. Touch and drag anywhere to steer up and down.
+// Things drift in from the right. Tilt the deck to steer up and down, or touch and drag anywhere.
+// The title screen has a tilt test dot and buttons to switch between tilt and touch, swap the tilt axis or flip it.
 // Eating grows you through seven sizes; at the top size you scale up to the next level and start small again.
 // Combos up to x8, close call points for skimming past bigger things, shield pickups, and a boss once per level.
 // Back to the Dick Deck menu: MENU button on the title or game over screen, RESET, or hold BOOT for three seconds.
@@ -150,6 +151,59 @@ void touchRead() {
   if (touchDown && now - lastTouchMs > 120) touchDown = false;
 }
 
+
+// ---------- IMU (QMI8658, shares I2C with touch) ----------
+bool hasImu = false;
+uint8_t imuAddr = 0x6B;
+void imuWrite(uint8_t reg, uint8_t val) {
+  Wire.beginTransmission(imuAddr);
+  Wire.write(reg);
+  Wire.write(val);
+  Wire.endTransmission();
+}
+uint8_t imuReadReg(uint8_t addr, uint8_t reg, bool &ok) {
+  ok = false;
+  Wire.beginTransmission(addr);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return 0;
+  if (Wire.requestFrom((uint16_t)addr, (size_t)1, true) != 1) return 0;
+  ok = true;
+  return Wire.read();
+}
+void imuInit() {
+  bool ok;
+  for (uint8_t a : { (uint8_t)0x6B, (uint8_t)0x6A }) {
+    if (imuReadReg(a, 0x00, ok) == 0x05 && ok) { hasImu = true; imuAddr = a; break; }
+  }
+  if (!hasImu) return;
+  imuWrite(0x60, 0xB0);   // soft reset
+  delay(30);
+  imuWrite(0x02, 0x40);   // auto increment, little endian
+  imuWrite(0x03, 0x05);   // accel 2g
+  imuWrite(0x08, 0x01);   // accel on
+  delay(20);
+}
+float accX = 0, accY = 0;
+void imuRead() {
+  if (!hasImu) return;
+  Wire.beginTransmission(imuAddr);
+  Wire.write(0x35);
+  if (Wire.endTransmission(false) != 0) return;
+  if (Wire.requestFrom((uint16_t)imuAddr, (size_t)4, true) != 4) return;
+  uint8_t b[4];
+  for (int i = 0; i < 4; i++) b[i] = Wire.read();
+  float fx = (int16_t)(b[0] | (b[1] << 8)) / 16384.0f;
+  float fy = (int16_t)(b[2] | (b[3] << 8)) / 16384.0f;
+  accX += (fx - accX) * 0.35f;
+  accY += (fy - accY) * 0.35f;
+}
+
+uint8_t ctrlMode = 0;   // 0 tilt, 1 touch
+uint8_t tiltAxis = 1;   // 0 X, 1 Y (Y runs along the long side of the screen)
+uint8_t tiltFlip = 0;
+float tiltZero = 0;
+float tiltRaw() { return tiltAxis == 0 ? accX : accY; }
+float tiltValue() { float t = tiltRaw() - tiltZero; return tiltFlip ? -t : t; }
 
 // ---------- game rules, scaled from the 360 by 640 browser canvas ----------
 #define PLAYER_X 26
@@ -366,8 +420,14 @@ void update() {
   if (frameN - lastEat > 60) combo = 0;
   if (shieldTimer > 0) shieldTimer--;
 
+  bool tilting = false;
   if (touchDown) targetY = touchY;
-  float k = touchDown ? 0.22f : 0.08f;
+  else if (ctrlMode == 0 && hasImu) {
+    float t = tiltValue();
+    if (fabsf(t) > 0.03f) { targetY += constrain(t * 16.0f, -7.0f, 7.0f); tilting = true; }
+    targetY = constrain(targetY, 0.0f, (float)SH);
+  }
+  float k = (touchDown || tilting) ? 0.22f : 0.08f;
   py += (targetY - ps / 2.0f - py) * k;
   py = constrain(py, 0.0f, (float)(SH - ps));
 
@@ -442,6 +502,9 @@ void textC(const char *s, int y, uint8_t size, uint16_t col) {
 }
 
 Btn bMenu = { 112, 4, 56, 22 };
+Btn bCtrl = { 6, 226, 76, 26 };
+Btn bAxis = { 90, 226, 76, 26 };
+Btn bFlip = { 6, 258, 160, 26 };
 bool inBtn(const Btn &b, int x, int y) { return x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h; }
 void drawBtn(const Btn &b, const char *s) {
   cv->fillRoundRect(b.x, b.y, b.w, b.h, 5, C_PANEL);
@@ -527,12 +590,6 @@ void drawTitle() {
   for (int i = 0; i < NDOT; i++) { dots[i].x += dots[i].vx; if (dots[i].x < 0) dots[i].x = SW; }
   cv->fillScreen(hex(0xEEF5FA));
   for (int i = 0; i < NDOT; i++) cv->drawPixel((int)dots[i].x, (int)dots[i].y, C_LINE);
-  // drifting squares as a picture of the game
-  for (int i = 0; i < 6; i++) {
-    int s = TIER_SIZES[(i * 2) % NTIER];
-    int x = (int)(SW - fmodf(frameN * (0.4f + i * 0.1f) + i * 37, SW + 20));
-    cv->fillRect(x, 200 + i * 14, s, s, hex(DAY_PALETTES[0][i]));
-  }
   if (onDeck) drawBtn(bMenu, "MENU");
   textC("WHO IS THE", 54, 1, C_DIM);
   textC("FINAL", 70, 4, C_INK);
@@ -542,7 +599,16 @@ void drawTitle() {
   textC(b, 150, 1, C_INK);
   textC("EAT SMALLER, DODGE BIGGER", 168, 1, C_DIM);
   if ((millis() / 500) % 2) textC("TAP TO PLAY", 186, 1, C_INK);
-  textC("DRAG ANYWHERE TO STEER", SH - 16, 1, C_DIM);
+  if (hasImu) {
+    // tilt test: the dot moves the way the player will
+    cv->drawRoundRect(16, 202, SW - 32, 14, 7, C_LINE);
+    float t = constrain(tiltValue() * 6.0f, -1.0f, 1.0f);
+    cv->fillCircle(SW / 2 + (int)(t * (SW / 2 - 24)), 209, 5, ctrlMode == 0 ? C_HI : C_LINE);
+    drawBtn(bCtrl, ctrlMode == 0 ? "TILT" : "TOUCH");
+    drawBtn(bAxis, tiltAxis == 0 ? "AXIS X" : "AXIS Y");
+    drawBtn(bFlip, tiltFlip ? "TILT FLIPPED" : "TILT NORMAL");
+  }
+  textC(ctrlMode == 0 && hasImu ? "TILT TO STEER, DRAG WORKS TOO" : "DRAG ANYWHERE TO STEER", SH - 16, 1, C_DIM);
 }
 
 void drawDead() {
@@ -593,8 +659,14 @@ void setup() {
   cv->begin(GFX_SKIP_OUTPUT_BEGIN);
   deckInit();
   touchInit();
+  imuInit();
   prefs.begin("finalvictor", false);
   best = prefs.getUInt("best", 0);
+  ctrlMode = hasImu ? prefs.getUChar("ctrl", 0) : 1;
+  tiltAxis = prefs.getUChar("axis", 1);
+  tiltFlip = prefs.getUChar("flip", 0);
+  for (int i = 0; i < 10; i++) { imuRead(); delay(5); }
+  tiltZero = tiltRaw();
   newGame();
 }
 
@@ -605,6 +677,7 @@ void loop() {
   if (now - lastFrame < 16) { delay(1); return; }
   lastFrame = now;
   touchRead();
+  imuRead();
   deckPoll();
   bool tap = touchDown && !touchWasDown;
   touchWasDown = touchDown;
@@ -612,9 +685,15 @@ void loop() {
   if (state == 0) {
     if (tap) {
       if (onDeck && inBtn(bMenu, touchX, touchY)) toMenu();
-      newGame();
-      targetY = touchY;
-      state = 1;
+      if (hasImu && inBtn(bCtrl, touchX, touchY)) { ctrlMode = 1 - ctrlMode; prefs.putUChar("ctrl", ctrlMode); }
+      else if (hasImu && inBtn(bAxis, touchX, touchY)) { tiltAxis = 1 - tiltAxis; prefs.putUChar("axis", tiltAxis); tiltZero = tiltRaw(); }
+      else if (hasImu && inBtn(bFlip, touchX, touchY)) { tiltFlip = 1 - tiltFlip; prefs.putUChar("flip", tiltFlip); }
+      else {
+        newGame();
+        tiltZero = tiltRaw();   // however the deck is held right now counts as level
+        targetY = ctrlMode == 0 && hasImu ? SH / 2 : touchY;
+        state = 1;
+      }
     }
     drawTitle();
   } else if (state == 1) {
