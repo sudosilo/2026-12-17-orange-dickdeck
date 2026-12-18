@@ -98,7 +98,18 @@
 
   // Writes files to the deck over USB with esptool-js, then restarts it.
   // Every write goes through this one function: the menu install and every game send.
+  // one USB session at a time: every write button is locked while a write runs
+  let busy = false;
+  function lockButtons(on) { document.querySelectorAll("button").forEach((b) => { b.disabled = on; }); }
   async function writeDeck(files, show, plan) {
+    if (busy) throw new Error("another write is still running");
+    busy = true;
+    lockButtons(true);
+    try { return await writeDeckInner(files, show, plan); }
+    finally { busy = false; lockButtons(false); }
+  }
+  const timed = (p, ms, what) => Promise.race([p, sleep(ms).then(() => { throw new Error(what); })]);
+  async function writeDeckInner(files, show, plan) {
     if (!("serial" in navigator)) throw new Error("this browser cannot reach USB boards, open this page in Chrome");
     let port;
     try { port = await navigator.serial.requestPort(); } catch (e) { throw new Error("no deck picked"); }
@@ -119,7 +130,7 @@
         transport = new Transport(port, false);
         const l = new ESPLoader({ transport, baudrate: 115200, romBaudrate: 115200, terminal: { clean() {}, writeLine() {}, write() {} } });
         show("Connecting to the deck.", 0);
-        await l.main();
+        await timed(l.main(), 20000, "the deck did not answer, do the BOOT steps and try again");
         loader = l;
       } catch (e) {
         lastErr = e;
