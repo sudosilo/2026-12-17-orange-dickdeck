@@ -29,7 +29,6 @@
   .bar { height: 10px; background: #f3e6da; border-radius: 6px; overflow: hidden; margin-top: 12px; display: none; }
   .bar i { display: block; height: 100%; width: 0; background: #e84828; }
   .log { margin-top: 10px; font-size: 14px; color: #786e6e; min-height: 20px; }
-  .price { font: 34px monospace; color: #e84828; margin: 4px 0 8px; }
 </style>
 </head>
 <body>
@@ -39,15 +38,8 @@
 </header>
 <main>
   <div class="card">
-    <h2>The deck</h2>
-    <p>A 1.47 inch touch screen handheld with a six axis motion sensor, its own boot menu and four game slots.</p>
-    <div class="price">$40</div>
-    <p class="soft">Ships with games loaded.</p>
-  </div>
-
-  <div class="card">
     <h2>Install Dick Deck OS</h2>
-    <p>Plug the deck in with a USB cable and press INSTALL. This puts the boot menu and the game slot layout on the deck.</p>
+    <p>Plug the deck in with a USB cable and press INSTALL.</p>
     <button id="installBtn">INSTALL</button>
     <div class="bar" id="osBar"><i></i></div>
     <div class="log" id="osLog"></div>
@@ -55,15 +47,10 @@
 
   <div class="card">
     <h2>Games</h2>
-    <p class="soft">Pick a slot and press SEND TO DECK. The deck restarts on its menu with the game in that slot.</p>
+    <p class="soft">Pick a slot and press SEND TO DECK. On the deck, tap the game to play. Hold BOOT for three seconds to go back to the menu.</p>
     <div id="games"></div>
   </div>
 
-  <div class="card">
-    <h2>Playing</h2>
-    <p>Tap a game on the menu to start it. Press reset or hold BOOT for three seconds to come back to the menu.</p>
-    <p class="soft">If the deck does not show in the USB list, hold BOOT while plugging it in. Board: Waveshare ESP32-C6-Touch-LCD-1.47. Board docs: docs.waveshare.com/ESP32-C6-Touch-LCD-1.47</p>
-  </div>
 </main>
 
 <script type="module">
