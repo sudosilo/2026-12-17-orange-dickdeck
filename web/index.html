@@ -22,7 +22,8 @@
   button:disabled { opacity: 0.5; }
   input { font: 16px system-ui, sans-serif; padding: 10px; border-radius: 10px; border: 2px solid #ebdccd; background: #fff; color: #1e1e28; width: 150px; text-transform: uppercase; }
   select { font: 16px system-ui, sans-serif; padding: 10px; border-radius: 10px; border: 2px solid #ebdccd; background: #fff; color: #1e1e28; }
-  .game { display: flex; align-items: center; gap: 14px; padding: 10px 0; }
+  .game { display: flex; align-items: center; gap: 14px; padding: 10px 0; cursor: pointer; }
+  .pick { width: 26px; height: 26px; accent-color: #e84828; flex: none; }
   .icon { width: 48px; height: 48px; border-radius: 10px; color: #fff; display: flex; align-items: center; justify-content: center; font: 28px monospace; flex: none; }
   .game .info { flex: 1; }
   .game .nm { font-size: 17px; }
@@ -62,8 +63,11 @@
 
   <div class="card">
     <h2>Games</h2>
-    <p class="soft">SEND TO DECK puts the game in the next free slot, or over the same game if it is already on the deck. The deck holds fourteen games. On the deck, tap a game to play it. Tap MENU on the game's title screen, press RESET, or hold BOOT for three seconds to go back to the menu.</p>
+    <p class="soft">Check the games to send and press SEND TO DECK once. Each game goes in the next free slot, or over the same game if it is already on the deck. The deck holds fourteen games. On the deck, tap a game to play it. Tap MENU on the game's title screen, press RESET, or hold BOOT for three seconds to go back to the menu.</p>
     <div id="games"></div>
+    <div class="row"><button id="sendBtn">SEND TO DECK</button></div>
+    <div class="bar" id="sendBar"><i></i></div>
+    <div class="log" id="sendLog"></div>
   </div>
 
 </main>
@@ -225,55 +229,60 @@
   };
 
   GAMES.forEach((g, gi) => {
-    const box = document.createElement("div");
-    box.innerHTML =
-      '<div class="game"><div class="icon"></div><div class="info"><div class="nm"></div><div class="soft"></div></div></div>' +
-      '<div class="row"><button>SEND TO DECK</button></div>' +
-      '<div class="bar"><i></i></div><div class="log"></div>';
-    box.querySelector(".icon").textContent = g.letter;
-    box.querySelector(".icon").style.background = g.color;
-    box.querySelector(".nm").textContent = g.name;
-    box.querySelector(".info .soft").textContent = g.blurb;
-    const bar = box.querySelector(".bar");
-    const log = box.querySelector(".log");
-    bar.id = "gBar" + gi;
-    log.id = "gLog" + gi;
-    const show = shower(bar.id, log.id);
-    const btn = box.querySelector("button");
-    btn.onclick = async () => {
-      btn.disabled = true;
-      try {
+    const row = document.createElement("label");
+    row.className = "game";
+    row.innerHTML = '<input type="checkbox" class="pick"><div class="icon"></div><div class="info"><div class="nm"></div><div class="soft"></div></div>';
+    row.querySelector(".pick").dataset.gi = gi;
+    row.querySelector(".icon").textContent = g.letter;
+    row.querySelector(".icon").style.background = g.color;
+    row.querySelector(".nm").textContent = g.name;
+    row.querySelector(".info .soft").textContent = g.blurb;
+    $("games").append(row);
+  });
+
+  // every checked game goes over in one USB session, with one catalog update
+  $("sendBtn").onclick = async () => {
+    const show = shower("sendBar", "sendLog");
+    const picked = [...document.querySelectorAll(".pick")].filter((c) => c.checked).map((c) => GAMES[+c.dataset.gi]);
+    if (!picked.length) { show("Check at least one game.", null); return; }
+    try {
+      const imgs = [];
+      for (const g of picked) {
         show("Getting " + g.name + ".", null);
         const data = await getBin(g.url);
-        if (data[0] !== 0xE9) throw new Error("that download is not a game image");
-        if (data.length > SLOT_SIZE) throw new Error("the game is bigger than a slot");
-        await writeDeck([], show, async (loader) => {
-          show("Reading the deck's game list.", 0);
-          const { cat, valid } = await readCatalog(loader);
-          const nameAt = (i) => { let t = ""; for (let k = 0; k < 31; k++) { const c = cat[32 + i * 32 + k]; if (c < 32 || c > 126) break; t += String.fromCharCode(c); } return t; };
+        if (data[0] !== 0xE9) throw new Error(g.name + " download is not a game image");
+        if (data.length > SLOT_SIZE) throw new Error(g.name + " is bigger than a slot");
+        imgs.push({ g, data });
+      }
+      await writeDeck([], show, async (loader) => {
+        show("Reading the deck's game list.", 0);
+        const { cat, valid } = await readCatalog(loader);
+        const nameAt = (i) => { let t = ""; for (let k = 0; k < 31; k++) { const c = cat[32 + i * 32 + k]; if (c < 32 || c > 126) break; t += String.fromCharCode(c); } return t; };
+        const used = [];
+        for (let i = 0; i < NSLOT; i++) {
+          const head = await loader.readFlash(SLOT_BASE + i * SLOT_SIZE, 16);
+          used.push(head[0] === 0xE9);
+        }
+        const taken = new Set();
+        const out = [];
+        for (const { g, data } of imgs) {
           let pick = -1;
-          let firstFree = -1;
-          for (let i = 0; i < NSLOT; i++) {
-            const head = await loader.readFlash(SLOT_BASE + i * SLOT_SIZE, 16);
-            const used = head[0] === 0xE9;
-            if (used && valid && nameAt(i).toUpperCase() === g.name.toUpperCase()) { pick = i; break; }
-            if (!used && firstFree < 0) firstFree = i;
-          }
-          if (pick < 0) pick = firstFree;
+          for (let i = 0; i < NSLOT; i++) if (!taken.has(i) && used[i] && valid && nameAt(i).toUpperCase() === g.name.toUpperCase()) { pick = i; break; }
+          if (pick < 0) for (let i = 0; i < NSLOT; i++) if (!taken.has(i) && !used[i]) { pick = i; break; }
           if (pick < 0) throw new Error("the deck is full");
+          taken.add(pick);
           for (let k = 0; k < 32; k++) cat[32 + pick * 32 + k] = 0;
           cat.set(new TextEncoder().encode(g.name.slice(0, 31)), 32 + pick * 32);
-          return [{ address: SLOT_BASE + pick * SLOT_SIZE, data }, { address: CAT_ADDR, data: cat }];
-        });
-        show(g.name + " is on the deck. Tap it on the deck's menu.", null);
-      } catch (e) {
-        show("Sending stopped: " + (e && e.message ? e.message : e) + ".", null);
-      } finally {
-        btn.disabled = false;
-      }
-    };
-    $("games").append(box);
-  });
+          out.push({ address: SLOT_BASE + pick * SLOT_SIZE, data });
+        }
+        out.push({ address: CAT_ADDR, data: cat });
+        return out;
+      });
+      show(picked.map((g) => g.name).join(" and ") + (picked.length > 1 ? " are" : " is") + " on the deck. Tap a game on the deck's menu.", null);
+    } catch (e) {
+      show("Sending stopped: " + (e && e.message ? e.message : e) + ".", null);
+    }
+  };
 </script>
 </body>
 </html>
