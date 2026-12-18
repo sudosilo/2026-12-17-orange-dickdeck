@@ -21,7 +21,7 @@
 #include <esp_partition.h>
 
 #define OS_NAME "DICKDECK"
-#define OS_VERSION "2"
+#define OS_VERSION "3"
 
 #define SW 172
 #define SH 320
@@ -364,15 +364,24 @@ void launch(int i) {
 String line;
 
 void usbPut(const String &name, uint32_t size) {
+  Serial.println("WAIT");
+  drawProgress(showName(name.c_str()).substring(0, 12), "OPENING SD CARD", 0);
   if (!sdOk) { Serial.println("ERR NOSD"); return; }
   if (!goodName(name)) { Serial.println("ERR NAME"); return; }
   const esp_partition_t *part = gamePart();
   if (part && size > part->size) { Serial.println("ERR TOOBIG"); return; }
   String tmp = "/games/" + name + ".part";
   String fin = "/games/" + name + ".bin";
-  SD.remove(tmp);
-  File f = SD.open(tmp, FILE_WRITE);
-  if (!f) { Serial.println("ERR OPEN"); return; }
+  if (!SD.exists("/games")) SD.mkdir("/games");
+  if (SD.exists(tmp)) SD.remove(tmp);
+  File f = SD.open(tmp, FILE_WRITE, true);
+  if (!f) {
+    // card may have been swapped or dropped off the bus; start it again once
+    SD.end();
+    sdStart();
+    if (sdOk) f = SD.open(tmp, FILE_WRITE, true);
+  }
+  if (!f) { Serial.println("ERR OPEN"); flashStatus("SD CARD WILL NOT OPEN"); return; }
   Serial.println("READY");
   static uint8_t buf[CHUNK];
   uint32_t got = 0;
@@ -409,8 +418,8 @@ void usbPut(const String &name, uint32_t size) {
     if (millis() - lastDraw > 150) { drawProgress(title, "RECEIVING " + String(got * 100 / size) + "%", (float)got / size); lastDraw = millis(); }
   }
   f.close();
-  SD.remove(fin);
-  SD.rename(tmp, fin);
+  if (SD.exists(fin)) SD.remove(fin);
+  if (!SD.rename(tmp, fin)) { Serial.println("ERR RENAME"); scanGames(); return; }
   if (prefs.getString("loaded", "").startsWith(name + ":")) prefs.putString("loaded", "");
   Serial.println("DONE");
   scanGames();

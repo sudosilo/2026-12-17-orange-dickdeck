@@ -110,6 +110,7 @@
     let buf = "";
     let closed = false;
     const lines = [];
+    const heard = [];
     let wake = null;
     (async () => {
       try {
@@ -119,7 +120,10 @@
           buf += dec.decode(value, { stream: true });
           let i;
           while ((i = buf.indexOf("\n")) >= 0) {
-            lines.push(buf.slice(0, i).replace("\r", ""));
+            const ln = buf.slice(0, i).replace("\r", "");
+            lines.push(ln);
+            heard.push(ln);
+            if (heard.length > 8) heard.shift();
             buf = buf.slice(i + 1);
             if (wake) { wake(); wake = null; }
           }
@@ -144,7 +148,7 @@
       return null;
     };
     const send = (t) => writer.write(new TextEncoder().encode(t));
-    const link = { send, next, waitFor, writer, lines };
+    const link = { send, next, waitFor, writer, lines, heard };
     try {
       let hello = null;
       for (let k = 0; k < 12 && !hello; k++) {
@@ -177,8 +181,8 @@
       await withDeck(async (d) => {
         d.lines.length = 0;
         await d.send("DDPUT " + g.id + " " + data.length + "\n");
-        const ready = await d.waitFor((l) => l === "READY" || l.startsWith("ERR"), 4000);
-        if (ready !== "READY") { log("The deck said " + (ready || "nothing") + "."); return; }
+        const ready = await d.waitFor((l) => l === "READY" || l.startsWith("ERR"), 20000);
+        if (ready !== "READY") { log(ready ? "The deck said " + ready + "." : "The deck stopped answering after the send request. Last from the deck: " + (d.heard.join(" | ") || "nothing")); return; }
         const CH = 1024;
         for (let off = 0; off < data.length; off += CH) {
           await d.writer.write(data.subarray(off, Math.min(off + CH, data.length)));
@@ -187,7 +191,7 @@
           bar((off + CH) / data.length);
           log("Sending " + g.name + " " + Math.min(100, Math.round(((off + CH) / data.length) * 100)) + "%");
         }
-        const done = await d.waitFor((l) => l === "DONE" || l.startsWith("ERR"), 8000);
+        const done = await d.waitFor((l) => l === "DONE" || l.startsWith("ERR"), 20000);
         bar(null);
         log(done === "DONE" ? g.name + " is on the deck. Tap it on the menu to play." : "The deck said " + (done || "nothing") + ".");
       });
