@@ -192,6 +192,15 @@ jobs:
             games/roadsense
           ls -la build-road
 
+      - name: Compile Air Hunt for the big slot
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=1572864 \
+            --output-dir build-air \
+            games/airhunt
+          ls -la build-air
+
       - name: Check the partition table has the menu and game slots
         run: |
           GEN=$(find ~/.arduino15 -name gen_esp32part.py | head -1)
@@ -199,7 +208,8 @@ jobs:
           grep -q "factory,app,factory,0x10000,768K" table.txt
           grep -q "^ddcat,data,.*,0xd0000," table.txt
           grep -q "ota_0,app,ota_0,0xe0000" table.txt
-          grep -q "ota_13,app,ota_13,0x760000" table.txt
+          grep -q "ota_10,app,ota_10,0x5e0000,512K" table.txt
+          grep -q "ota_11,app,ota_11,0x660000,1536K" table.txt
 
       - name: Assemble site
         run: |
@@ -226,6 +236,7 @@ jobs:
           cp build-n43/nineteen43.ino.bin site/games/nineteen43.bin
           cp build-belt/bluebelt.ino.bin site/games/bluebelt.bin
           cp build-road/roadsense.ino.bin site/games/roadsense.bin
+          cp build-air/airhunt.ino.bin site/games/airhunt.bin
           cp web/* site/
           ls -la site
 

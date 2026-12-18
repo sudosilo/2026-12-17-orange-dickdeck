@@ -1,4 +1,5 @@
-# Dick Deck layout for the 8MB ESP32-C6 touch board: the menu, a game name catalog and fourteen game slots
+# Dick Deck layout for the 8MB ESP32-C6 touch board: the menu, a game name catalog, eleven game slots and one big slot
+# The big slot (ota_11) holds games with radios in them, like Air Hunt, that are too big for a normal slot
 # Name,   Type, SubType,  Offset,   Size
 nvs,      data, nvs,      0x9000,   0x5000
 otadata,  data, ota,      0xe000,   0x2000
@@ -15,7 +16,5 @@ ota_7,   app,  ota_7,   0x460000, 0x80000
 ota_8,   app,  ota_8,   0x4E0000, 0x80000
 ota_9,   app,  ota_9,   0x560000, 0x80000
 ota_10,  app,  ota_10,  0x5E0000, 0x80000
-ota_11,  app,  ota_11,  0x660000, 0x80000
-ota_12,  app,  ota_12,  0x6E0000, 0x80000
-ota_13,  app,  ota_13,  0x760000, 0x80000
+ota_11,  app,  ota_11,  0x660000, 0x180000
 coredump, data, coredump, 0x7E0000, 0x10000

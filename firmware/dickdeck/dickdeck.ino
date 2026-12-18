@@ -2,10 +2,12 @@
 // Boot menu for the Dick Deck, the world's smallest deck
 // (Waveshare ESP32-C6-Touch-LCD-1.47, 8MB flash).
 //
-// Flash holds the menu (factory partition), a name catalog (ddcat) and fourteen game slots (ota_0 to ota_13).
+// Flash holds the menu (factory partition), a name catalog (ddcat), eleven game slots (ota_0 to ota_10)
+// and one big slot (ota_11) for games too big for a normal slot, like Air Hunt with its three radios.
 // The Dick Deck site writes a game straight into a free slot over USB and writes its name into the catalog.
 // Catalog: 4096 bytes at the start of ddcat. Bytes 0 to 7 hold DDCAT1, bytes 8 to 23 the deck's owner name
 // (shown as <NAME> DECK, DICK when blank), then from byte 32 one 32 byte game name per slot.
+// From 0x4000 on, ddcat holds Air Hunt's saves; the site only ever writes the first 4096 bytes.
 // The menu lists every slot that holds a game and boots the one you tap.
 // A game finds its way back by setting the factory partition as the boot partition
 // (Ascend Mini does this at start, so any reset, its MENU button or a three second BOOT hold returns here).
@@ -15,7 +17,7 @@
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 
-#define OS_VERSION "6"
+#define OS_VERSION "7"
 
 #define SW 172
 #define SH 320
@@ -33,7 +35,7 @@
 #define PIN_TP_INT 21
 #define TOUCH_ADDR 0x63
 
-#define NSLOT 14
+#define NSLOT 12
 
 Arduino_DataBus *bus = nullptr;
 Arduino_GFX *panel = nullptr;
