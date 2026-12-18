@@ -39,6 +39,15 @@ jobs:
             firmware/dickdeck
           ls -la build
 
+      - name: Compile Final Victor
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=524288 \
+            --output-dir build-fv \
+            games/final-victor
+          ls -la build-fv
+
       - name: Check the partition table has the menu and game slots
         run: |
           GEN=$(find ~/.arduino15 -name gen_esp32part.py | head -1)
@@ -55,6 +64,8 @@ jobs:
           cp build/dickdeck.ino.partitions.bin site/dickdeck-partitions.bin
           cp "$(find ~/.arduino15 -path '*esp32*' -name boot_app0.bin | head -1)" site/dickdeck-boot-app0.bin
           cp build/dickdeck.ino.bin site/dickdeck-os.bin
+          mkdir -p site/games
+          cp build-fv/final-victor.ino.bin site/games/final-victor.bin
           cp web/* site/
           ls -la site
 
