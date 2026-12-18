@@ -12,6 +12,7 @@
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include "game_types.h"
+#include "deck_scores.h"
 
 #define SW 172
 #define SH 320
@@ -234,6 +235,8 @@ float py, targetY;
 int ptier, ps, progress, level, combo, lastEat, shieldTimer, frameN, bossDone;
 uint32_t score, best;
 bool newBest;
+int newRank = -1;
+DeckScores scores;
 int bannerT;
 char banner[24];
 
@@ -275,7 +278,7 @@ void newGame() {
   ptier = PLAYER_START; ps = TIER_SIZES[ptier];
   progress = 0; score = 0; level = 0; combo = 0; lastEat = -999; shieldTimer = 0; frameN = 0;
   bossDone = -1; boss.active = false; shield.alive = false;
-  newBest = false; bannerT = 0;
+  newBest = false; newRank = -1; bannerT = 0;
 }
 
 Ent *freeEnt() {
@@ -363,7 +366,9 @@ void die() {
   state = 2;
   deadT = 0;
   burst(PLAYER_X + ps / 2.0f, py + ps / 2.0f, 14, 2.2f, max(2, ps / 2), rndColor());
-  if (score > best) { best = score; newBest = true; prefs.putUInt("best", best); }
+  newRank = scores.add(score);
+  newBest = newRank == 0;
+  best = scores.best();
 }
 
 void eat(Ent &e) {
@@ -613,15 +618,27 @@ void drawTitle() {
 
 void drawDead() {
   drawWorld();
-  cv->fillRoundRect(14, 100, SW - 28, 120, 10, C_PANEL);
-  cv->drawRoundRect(14, 100, SW - 28, 120, 10, C_INK);
-  textC("EATEN", 112, 3, C_HI);
-  char b[24];
+  cv->fillRoundRect(10, 40, SW - 20, 230, 10, C_PANEL);
+  cv->drawRoundRect(10, 40, SW - 20, 230, 10, C_INK);
+  textC("EATEN", 52, 3, C_HI);
+  char b[32];
   snprintf(b, sizeof(b), "%lu", (unsigned long)score);
-  textC(b, 144, 2, C_INK);
-  snprintf(b, sizeof(b), "BEST %lu", (unsigned long)best);
-  textC(newBest ? "NEW BEST" : b, 168, 1, newBest ? C_HI : C_DIM);
-  if (deadT > 40 && (millis() / 500) % 2) textC("TAP TO PLAY AGAIN", 196, 1, C_INK);
+  textC(b, 82, 2, C_INK);
+  textC(newBest ? "NEW BEST" : (newRank > 0 ? "NEW HIGH SCORE" : ""), 104, 1, C_HI);
+  textC("HIGH SCORES", 124, 1, C_DIM);
+  cv->drawFastHLine(24, 135, SW - 48, C_LINE);
+  for (int i = 0; i < scores.count; i++) {
+    uint16_t c = i == newRank ? C_HI : C_INK;
+    cv->setTextSize(1);
+    cv->setTextColor(c);
+    cv->setCursor(22, 142 + i * 16);
+    cv->print(scores.list[i].tag);
+    snprintf(b, sizeof(b), "%lu", (unsigned long)scores.list[i].score);
+    cv->setCursor(SW - 22 - strlen(b) * 6, 142 + i * 16);
+    cv->print(b);
+  }
+  if (scores.count == 0) textC("NONE YET", 146, 1, C_DIM);
+  if (deadT > 40 && (millis() / 500) % 2) textC("TAP TO PLAY AGAIN", 250, 1, C_INK);
   if (onDeck) drawBtn(bMenu, "MENU");
 }
 
@@ -661,7 +678,10 @@ void setup() {
   touchInit();
   imuInit();
   prefs.begin("finalvictor", false);
-  best = prefs.getUInt("best", 0);
+  scores.begin(prefs);
+  uint32_t oldBest = prefs.getUInt("best", 0);   // best score from before the table existed
+  if (oldBest > 0 && scores.count == 0) scores.add(oldBest);
+  best = scores.best();
   ctrlMode = hasImu ? prefs.getUChar("ctrl", 0) : 1;
   tiltAxis = prefs.getUChar("axis", 1);
   tiltFlip = prefs.getUChar("flip", 0);
