@@ -49,7 +49,10 @@ jobs:
       - name: Assemble site
         run: |
           mkdir -p site
-          cp build/dickdeck.ino.merged.bin site/dickdeck.bin
+          cp build/dickdeck.ino.bootloader.bin site/dickdeck-bootloader.bin
+          cp build/dickdeck.ino.partitions.bin site/dickdeck-partitions.bin
+          cp "$(find ~/.arduino15 -path '*esp32*' -name boot_app0.bin | head -1)" site/dickdeck-boot-app0.bin
+          cp build/dickdeck.ino.bin site/dickdeck-os.bin
           cp web/* site/
           ls -la site
 

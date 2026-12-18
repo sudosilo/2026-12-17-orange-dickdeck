@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="only light">
 <title>Dick Deck</title>
 <script type="module">
   // Chrome on Android only lists Bluetooth serial ports, so USB boards go through WebUSB there.
@@ -15,6 +16,7 @@
   await import("https://unpkg.com/esp-web-tools@10.2.1/dist/web/install-button.js?module");
 </script>
 <style>
+  :root { color-scheme: only light; }
   * { box-sizing: border-box; }
   body { margin: 0; background: #fff8f0; color: #1e1e28; font-family: system-ui, sans-serif; font-weight: 400; }
   header { padding: 28px 20px 18px; text-align: center; border-bottom: 3px solid #ffaa3c; background: #ffffff; }
