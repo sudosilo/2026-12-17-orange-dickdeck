@@ -1,3 +1,5 @@
+2026-12-18, v2026.12.18. Added 1943, the Arduboy shooter 1943: The Battle of Midway by Filmote, brought over under its MIT license. The original game code runs as written on a small Arduboy layer that draws its screen two times larger with the deck held sideways. Drag on the game to fly, FIRE and ROLL sit on the right, and finished games go into the deck's saved top five scores.
+
 2026-12-18, v2026.12.18. Added Lob Hill Mini, two tanks on a side view dirt hill with you against the computer. Set the angle and power on the control bar or touch the sky to aim, and pick from Shot, Big One, Digger, Triple and Dirt Ball. The dirt is cut out pixel by pixel so diggers leave tunnels, and tanks drop when the ground under them goes. The same game also plays in a browser at the Lob Hill site.
 
 2026-12-18, v2026.12.18. Added Trebuchet Mini, a sideways siege game where you drag back to aim, let go to fling a stone through the wind, and knock down every flag on the castle with six stones. It keeps saved top five scores like the other deck games, and the same game also plays in a browser at the Trebuchet site.
