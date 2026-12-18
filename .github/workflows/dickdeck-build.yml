@@ -75,6 +75,33 @@ jobs:
             games/birdixel
           ls -la build-bird
 
+      - name: Compile Pancakes Mini
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=524288 \
+            --output-dir build-pan \
+            games/pancakes
+          ls -la build-pan
+
+      - name: Compile Madness Mini
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=524288 \
+            --output-dir build-mad \
+            games/madness
+          ls -la build-mad
+
+      - name: Compile Fart Man Mini
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=524288 \
+            --output-dir build-fart \
+            games/fartman
+          ls -la build-fart
+
       - name: Check the partition table has the menu and game slots
         run: |
           GEN=$(find ~/.arduino15 -name gen_esp32part.py | head -1)
@@ -96,6 +123,9 @@ jobs:
           cp build-fairing/fairing.ino.bin site/games/fairing.bin
           cp build-ore/ore-hauler.ino.bin site/games/ore-hauler.bin
           cp build-bird/birdixel.ino.bin site/games/birdixel.bin
+          cp build-pan/pancakes.ino.bin site/games/pancakes.bin
+          cp build-mad/madness.ino.bin site/games/madness.bin
+          cp build-fart/fartman.ino.bin site/games/fartman.bin
           cp web/* site/
           ls -la site
 
