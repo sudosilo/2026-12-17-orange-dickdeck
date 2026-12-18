@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dick Deck</title>
+<script type="module">
+  // Chrome on Android only lists Bluetooth serial ports, so USB boards go through WebUSB there.
+  const android = /Android/i.test(navigator.userAgent);
+  if ("usb" in navigator && (android || !("serial" in navigator))) {
+    const mod = await import("https://cdn.jsdelivr.net/npm/web-serial-polyfill@1.0.15/dist/serial.js");
+    Object.defineProperty(navigator, "serial", { value: mod.serial, configurable: true });
+  }
+  window.dispatchEvent(new Event("serial-ready"));
+  await import("https://unpkg.com/esp-web-tools@10.2.1/dist/web/install-button.js?module");
+</script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff8f0; color: #1e1e28; font-family: system-ui, sans-serif; font-weight: 400; }
+  header { padding: 28px 20px 18px; text-align: center; border-bottom: 3px solid #ffaa3c; background: #ffffff; }
+  .logo { font: 44px/1 monospace; letter-spacing: 4px; margin: 0; font-weight: normal; }
+  .logo .a { color: #e84828; }
+  .tag { margin: 8px 0 0; color: #786e6e; letter-spacing: 2px; font-size: 13px; }
+  main { max-width: 560px; margin: 0 auto; padding: 18px; }
+  .card { background: #ffffff; border: 2px solid #ebdccd; border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 10px; font-size: 18px; font-weight: normal; color: #e84828; letter-spacing: 1px; }
+  .card p { margin: 0 0 10px; line-height: 1.5; }
+  .soft { color: #786e6e; font-size: 14px; }
+  button, .btn { display: inline-block; font: 16px system-ui, sans-serif; padding: 12px 20px; border-radius: 10px; border: 2px solid #e84828; background: #e84828; color: #fff; cursor: pointer; }
+  button.ghost { background: #fff; color: #e84828; }
+  button:disabled { opacity: 0.5; }
+  .game { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid #ebdccd; }
+  .game:first-of-type { border-top: 0; }
+  .icon { width: 48px; height: 48px; border-radius: 10px; background: #e84828; color: #fff; display: flex; align-items: center; justify-content: center; font: 28px monospace; flex: none; }
+  .game .info { flex: 1; }
+  .game .nm { font-size: 17px; }
+  .bar { height: 10px; background: #f3e6da; border-radius: 6px; overflow: hidden; margin-top: 10px; display: none; }
+  .bar i { display: block; height: 100%; width: 0; background: #e84828; }
+  #log { margin-top: 10px; font-size: 14px; color: #786e6e; min-height: 20px; }
+  #deckList div { padding: 8px 0; border-top: 1px solid #ebdccd; display: flex; justify-content: space-between; align-items: center; }
+  #deckList button { padding: 6px 12px; font-size: 13px; }
+  .price { font: 34px monospace; color: #e84828; margin: 4px 0 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="logo"><span class="a">DICK</span> DECK</h1>
+  <p class="tag">THE WORLD'S SMALLEST DECK</p>
+</header>
+<main>
+  <div class="card">
+    <h2>The deck</h2>
+    <p>A 1.47 inch touch screen handheld with a six axis motion sensor, its own boot menu and games that load from the SD card.</p>
+    <div class="price">$40</div>
+    <p class="soft">Ships with games preloaded on its SD card.</p>
+  </div>
+
+  <div class="card">
+    <h2>Install Dick Deck OS</h2>
+    <p>Plug the deck in with a USB cable and press INSTALL. This puts the boot menu on the deck. Games on the SD card stay where they are.</p>
+    <esp-web-install-button manifest="dickdeck-manifest.json">
+      <button slot="activate">INSTALL</button>
+      <span slot="unsupported">This browser cannot reach USB boards. Open this page in Chrome.</span>
+    </esp-web-install-button>
+    <p class="soft" style="margin-top:10px">If the deck does not show in the list, hold BOOT while plugging it in.</p>
+  </div>
+
+  <div class="card">
+    <h2>Games</h2>
+    <p class="soft">With the deck on its menu screen, press SEND TO DECK. The game is copied onto the deck's SD card over USB.</p>
+    <div id="games"></div>
+    <div class="bar" id="bar"><i></i></div>
+    <div id="log"></div>
+  </div>
+
+  <div class="card">
+    <h2>On this deck</h2>
+    <p class="soft">Lists the games on the deck's SD card.</p>
+    <button class="ghost" id="listBtn">CHECK DECK</button>
+    <div id="deckList"></div>
+  </div>
+
+  <div class="card">
+    <h2>Playing</h2>
+    <p>Tap a game on the menu to start it. Press reset or hold BOOT for three seconds to come back to the menu.</p>
+    <p class="soft">Board: Waveshare ESP32-C6-Touch-LCD-1.47. Board docs: docs.waveshare.com/ESP32-C6-Touch-LCD-1.47</p>
+  </div>
+</main>
+
+<script type="module">
+  const GAMES = [
+    { id: "ascend", name: "Ascend", letter: "A", color: "#e84828", url: "https://ascend-pearl-ten.vercel.app/mini/ascend-mini-app.bin", blurb: "Endless climbing. Tilt to steer, tap or flick to jump." }
+  ];
+  const $ = (id) => document.getElementById(id);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const log = (t) => { $("log").textContent = t; };
+  const bar = (p) => { $("bar").style.display = p == null ? "none" : "block"; $("bar").firstElementChild.style.width = Math.round((p || 0) * 100) + "%"; };
+
+  // one open link to the deck at a time
+  async function withDeck(fn) {
+    if (!("serial" in navigator)) { log("This browser cannot reach USB boards. Open this page in Chrome."); return; }
+    let port;
+    try { port = await navigator.serial.requestPort(); } catch (e) { log("No deck picked."); return; }
+    await port.open({ baudRate: 115200 });
+    const writer = port.writable.getWriter();
+    const reader = port.readable.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    let closed = false;
+    const lines = [];
+    let wake = null;
+    (async () => {
+      try {
+        while (!closed) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let i;
+          while ((i = buf.indexOf("\n")) >= 0) {
+            lines.push(buf.slice(0, i).replace("\r", ""));
+            buf = buf.slice(i + 1);
+            if (wake) { wake(); wake = null; }
+          }
+        }
+      } catch (e) {}
+    })();
+    const next = async (ms) => {
+      const end = Date.now() + ms;
+      while (!lines.length) {
+        if (Date.now() > end) return null;
+        await Promise.race([new Promise((r) => (wake = r)), sleep(50)]);
+      }
+      return lines.shift();
+    };
+    const waitFor = async (pred, ms) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        const l = await next(end - Date.now());
+        if (l == null) return null;
+        if (pred(l)) return l;
+      }
+      return null;
+    };
+    const send = (t) => writer.write(new TextEncoder().encode(t));
+    const link = { send, next, waitFor, writer, lines };
+    try {
+      let hello = null;
+      for (let k = 0; k < 6 && !hello; k++) {
+        lines.length = 0;
+        await send("\nDDHELLO\n");
+        hello = await waitFor((l) => l.startsWith("DICKDECK"), 700);
+      }
+      if (!hello) { log("This board is not running Dick Deck OS. Install it above first."); return; }
+      if (hello.includes("NOSD")) { log("The deck has no SD card. Put one in and restart the deck."); return; }
+      await fn(link);
+    } catch (e) {
+      log("Lost the deck: " + e.message);
+    } finally {
+      closed = true;
+      try { await reader.cancel(); } catch (e) {}
+      try { reader.releaseLock(); } catch (e) {}
+      try { writer.releaseLock(); } catch (e) {}
+      try { await port.close(); } catch (e) {}
+    }
+  }
+
+  async function sendGame(g, btn) {
+    btn.disabled = true;
+    try {
+      log("Getting " + g.name + ".");
+      const res = await fetch(g.url, { cache: "no-store" });
+      if (!res.ok) throw new Error("download failed");
+      const data = new Uint8Array(await res.arrayBuffer());
+      if (data[0] !== 0xE9) throw new Error("that file is not a game image");
+      await withDeck(async (d) => {
+        d.lines.length = 0;
+        await d.send("DDPUT " + g.id + " " + data.length + "\n");
+        const ready = await d.waitFor((l) => l === "READY" || l.startsWith("ERR"), 4000);
+        if (ready !== "READY") { log("The deck said " + (ready || "nothing") + "."); return; }
+        const CH = 1024;
+        for (let off = 0; off < data.length; off += CH) {
+          await d.writer.write(data.subarray(off, Math.min(off + CH, data.length)));
+          const ok = await d.waitFor((l) => l.startsWith("OK") || l.startsWith("ERR"), 8000);
+          if (!ok || ok.startsWith("ERR")) { log("Sending stopped: " + (ok || "no answer") + "."); bar(null); return; }
+          bar((off + CH) / data.length);
+          log("Sending " + g.name + " " + Math.min(100, Math.round(((off + CH) / data.length) * 100)) + "%");
+        }
+        const done = await d.waitFor((l) => l === "DONE" || l.startsWith("ERR"), 8000);
+        bar(null);
+        log(done === "DONE" ? g.name + " is on the deck. Tap it on the menu to play." : "The deck said " + (done || "nothing") + ".");
+      });
+    } catch (e) {
+      bar(null);
+      log("Could not send " + g.name + ": " + e.message + ".");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function checkDeck() {
+    await withDeck(async (d) => {
+      d.lines.length = 0;
+      await d.send("DDLIST\n");
+      const found = [];
+      let l;
+      while ((l = await d.next(3000)) != null && l !== "END") {
+        const m = l.match(/^GAME (\S+) (\d+)/);
+        if (m) found.push({ id: m[1], size: +m[2] });
+      }
+      const box = $("deckList");
+      box.innerHTML = "";
+      if (!found.length) { box.textContent = "The SD card has no games yet."; return; }
+      for (const g of found) {
+        const row = document.createElement("div");
+        const name = document.createElement("span");
+        name.textContent = g.id.replace(/[_-]/g, " ").toUpperCase() + "  " + Math.round(g.size / 1024) + " KB";
+        const del = document.createElement("button");
+        del.className = "ghost";
+        del.textContent = "REMOVE";
+        del.onclick = () => withDeck(async (d2) => { d2.lines.length = 0; await d2.send("DDDEL " + g.id + "\n"); const r = await d2.waitFor((x) => x === "DELETED" || x === "MISSING" || x.startsWith("ERR"), 3000); log(g.id + ": " + (r || "no answer")); row.remove(); });
+        row.append(name, del);
+        box.append(row);
+      }
+    });
+  }
+
+  const list = $("games");
+  for (const g of GAMES) {
+    const row = document.createElement("div");
+    row.className = "game";
+    row.innerHTML = '<div class="icon"></div><div class="info"><div class="nm"></div><div class="soft"></div></div>';
+    row.querySelector(".icon").textContent = g.letter;
+    row.querySelector(".icon").style.background = g.color;
+    row.querySelector(".nm").textContent = g.name;
+    row.querySelector(".soft").textContent = g.blurb;
+    const b = document.createElement("button");
+    b.textContent = "SEND TO DECK";
+    b.onclick = () => sendGame(g, b);
+    row.append(b);
+    list.append(row);
+  }
+  $("listBtn").onclick = checkDeck;
+</script>
+</body>
+</html>
