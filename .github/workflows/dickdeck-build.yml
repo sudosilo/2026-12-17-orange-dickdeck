@@ -45,6 +45,7 @@ jobs:
           python3 "$GEN" build/dickdeck.ino.partitions.bin | tee table.txt
           grep -q "factory,app,factory,0x10000" table.txt
           grep -q "ota_0,app,ota_0,0x190000" table.txt
+          grep -q "ota_3,app,ota_3,0x610000" table.txt
 
       - name: Assemble site
         run: |
