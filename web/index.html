@@ -101,6 +101,9 @@
     let port;
     try { port = await navigator.serial.requestPort(); } catch (e) { log("No deck picked."); return; }
     await port.open({ baudRate: 115200 });
+    // keep the reset line quiet: RTS high with DTR low restarts the ESP32-C6 USB port
+    try { await port.setSignals({ dataTerminalReady: true, requestToSend: false }); } catch (e) {}
+    await sleep(300);
     const writer = port.writable.getWriter();
     const reader = port.readable.getReader();
     const dec = new TextDecoder();
@@ -144,10 +147,10 @@
     const link = { send, next, waitFor, writer, lines };
     try {
       let hello = null;
-      for (let k = 0; k < 6 && !hello; k++) {
+      for (let k = 0; k < 12 && !hello; k++) {
         lines.length = 0;
         await send("\nDDHELLO\n");
-        hello = await waitFor((l) => l.startsWith("DICKDECK"), 700);
+        hello = await waitFor((l) => l.startsWith("DICKDECK"), 800);
       }
       if (!hello) { log("This board is not running Dick Deck OS. Install it above first."); return; }
       if (hello.includes("NOSD")) { log("The deck has no SD card. Put one in and restart the deck."); return; }
