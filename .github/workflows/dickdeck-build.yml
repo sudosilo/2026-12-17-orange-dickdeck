@@ -102,6 +102,15 @@ jobs:
             games/fartman
           ls -la build-fart
 
+      - name: Compile Pet Deck
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=524288 \
+            --output-dir build-pet \
+            games/petdeck
+          ls -la build-pet
+
       - name: Check the partition table has the menu and game slots
         run: |
           GEN=$(find ~/.arduino15 -name gen_esp32part.py | head -1)
@@ -126,6 +135,7 @@ jobs:
           cp build-pan/pancakes.ino.bin site/games/pancakes.bin
           cp build-mad/madness.ino.bin site/games/madness.bin
           cp build-fart/fartman.ino.bin site/games/fartman.bin
+          cp build-pet/petdeck.ino.bin site/games/petdeck.bin
           cp web/* site/
           ls -la site
 
