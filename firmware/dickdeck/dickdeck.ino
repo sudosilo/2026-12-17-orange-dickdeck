@@ -1,29 +1,38 @@
-// Dick Deck OS v4
-// Boot menu for the Dick Deck, the world's smallest deck
-// (Waveshare ESP32-C6-Touch-LCD-1.47, 8MB flash).
+// GREEN PHONE EDIT
+// Dick Deck OS v8
+// The launcher for the Dick Deck, the world's smallest deck
+// (Waveshare ESP32-C6-Touch-LCD-1.47, 8MB flash, microSD card).
 //
-// Flash holds the menu (factory partition), a name catalog (ddcat), eleven game slots (ota_0 to ota_10)
-// and one big slot (ota_11) for games too big for a normal slot, like Air Hunt with its three radios.
-// The Dick Deck site writes a game straight into a free slot over USB and writes its name into the catalog.
+// Everything you see is drawn by launcher.h. This file is the hardware underneath: screen, touch, memory card,
+// and moving games from the card into the deck.
+//
+// The launcher lives on the deck and the games live on the card, like a cartridge. A game is the same .bin the
+// Dick Deck site sends, kept in /games/<first letter>/NAME.bin (loose in /games or at the top of the card works too).
+// A game has to sit in one of the twelve flash slots to run (the last is a big one for games like Air Hunt), so picking one copies it into a slot and starts it.
+// Slots remember what they hold, so a game that was played lately starts without copying.
+// Games sent by the site over USB still land in the slots and still work with no card in.
+//
 // Catalog: 4096 bytes at the start of ddcat. Bytes 0 to 7 hold DDCAT1, bytes 8 to 23 the deck's owner name
 // (shown as <NAME> DECK, DICK when blank), then from byte 32 one 32 byte game name per slot.
-// From 0x4000 on, ddcat holds Air Hunt's saves; the site only ever writes the first 4096 bytes.
-// The menu lists every slot that holds a game and boots the one you tap.
-// A game finds its way back by setting the factory partition as the boot partition
-// (Ascend Mini does this at start, so any reset, its MENU button or a three second BOOT hold returns here).
+// The last byte of each of those 32 is C when that game is also on the card, which tells the site the slot can be reused.
+// From 0x4000 on, ddcat holds Air Hunt's saves, so only the first 4096 bytes are ever written here.
+// A game finds its way back by setting the factory partition as the boot partition.
 
 #include <Arduino_GFX_Library.h>
 #include <Wire.h>
+#include <SPI.h>
+#include <SD.h>
+#include <Preferences.h>
+#include <dirent.h>
+#include <sys/stat.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
-
-#define OS_VERSION "7"
-
-#define SW 172
-#define SH 320
+#include <esp_image_format.h>
+#include "launcher.h"
 
 #define PIN_SCK 1
 #define PIN_MOSI 2
+#define PIN_MISO 3
 #define PIN_SD_CS 4
 #define PIN_CS 14
 #define PIN_DC 15
@@ -35,24 +44,14 @@
 #define PIN_TP_INT 21
 #define TOUCH_ADDR 0x63
 
-#define NSLOT 12
+#define NSLOT 12   // eleven normal slots and one big one, see partitions.csv
+#define MAX_GAMES 3000
 
 Arduino_DataBus *bus = nullptr;
 Arduino_GFX *panel = nullptr;
 Arduino_Canvas *cv = nullptr;
-
-static inline uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
-  return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
-}
-
-// light theme
-#define C_BG rgb(255, 248, 240)
-#define C_CARD 0xFFFF
-#define C_INK rgb(30, 30, 40)
-#define C_SOFT rgb(120, 110, 110)
-#define C_BRAND rgb(232, 72, 40)
-#define C_BRAND2 rgb(255, 170, 60)
-#define C_LINE rgb(235, 220, 205)
+Preferences prefs;
+int gameRoom = 0;
 
 void jd9853Init() {
   static const uint8_t ops[] = {
@@ -130,8 +129,8 @@ void touchRead() {
       if (n >= 1 && n <= 5) {
         int rx = ((d[2] & 0x0F) << 8) | d[3];
         int ry = ((d[4] & 0x0F) << 8) | d[5];
-        touchX = constrain(SW - 1 - rx, 0, SW - 1);
-        touchY = constrain(ry, 0, SH - 1);
+        touchX = constrain(DW - 1 - rx, 0, DW - 1);
+        touchY = constrain(ry, 0, DH - 1);
         touchDown = true;
         lastTouchMs = now;
       } else if (n == 0) {
@@ -143,220 +142,400 @@ void touchRead() {
 }
 
 // ---------- slots ----------
-struct Slot {
-  const esp_partition_t *part;
-  char name[25];
-};
-Slot games[NSLOT];
-int nGames = 0;
-char owner[17] = "DICK";
+uint8_t catalog[4096];
+uint32_t slotUsed[NSLOT];   // higher means played more recently
+const char *err = "";
 
-void scanSlots() {
+const esp_partition_t *slotPart(int i) {
+  return esp_partition_find_first(ESP_PARTITION_TYPE_APP, (esp_partition_subtype_t)(ESP_PARTITION_SUBTYPE_APP_OTA_0 + i), NULL);
+}
+const esp_partition_t *catPart() {
+  return esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "ddcat");
+}
+bool slotFull(int i) {
+  const esp_partition_t *p = slotPart(i);
+  uint8_t magic = 0;
+  esp_app_desc_t d;
+  return p && esp_partition_read(p, 0, &magic, 1) == ESP_OK && magic == 0xE9 && esp_ota_get_partition_description(p, &d) == ESP_OK;
+}
+uint32_t slotRoom(int i) { const esp_partition_t *p = slotPart(i); return p ? p->size : 0; }
+void catalogRead() {
+  const esp_partition_t *cp = catPart();
+  if (!cp || esp_partition_read(cp, 0, catalog, sizeof(catalog)) != ESP_OK || memcmp(catalog, "DDCAT1", 6) != 0) {
+    memset(catalog, 0, sizeof(catalog));
+    memcpy(catalog, "DDCAT1", 6);
+  }
+  char nm[17];
+  int k = 0;
+  while (k < 16 && catalog[8 + k] >= 32 && catalog[8 + k] <= 126) { nm[k] = toupper(catalog[8 + k]); k++; }
+  while (k > 0 && nm[k - 1] == ' ') k--;
+  nm[k] = 0;
+  strcpy(owner, k ? nm : "DICK");
+}
+void catalogName(int slot, const char *name) {
+  const esp_partition_t *cp = catPart();
+  if (!cp) return;
+  memset(catalog + 32 + slot * 32, 0, 32);
+  for (int k = 0; k < 31 && name[k]; k++) catalog[32 + slot * 32 + k] = nameCh(name[k]);
+  if (esp_partition_erase_range(cp, 0, 4096) == ESP_OK) esp_partition_write(cp, 0, catalog, sizeof(catalog));
+}
+// marks which slots hold games that are safe on the card, so the site can send more than fit at once
+void catalogMarks() {
+  bool changed = false;
+  uint8_t want[NSLOT] = { 0 };
+  for (int i = 0; i < nGames; i++) if (games[i].slot >= 0 && cardIn && games[i].where != 255) want[games[i].slot] = 'C';
+  for (int i = 0; i < NSLOT; i++) if (catalog[32 + i * 32 + 31] != want[i]) { catalog[32 + i * 32 + 31] = want[i]; changed = true; }
+  const esp_partition_t *cp = catPart();
+  if (changed && cp && esp_partition_erase_range(cp, 0, 4096) == ESP_OK) esp_partition_write(cp, 0, catalog, sizeof(catalog));
+}
+void slotTouch(int s) {
+  uint32_t top = 0;
+  for (int i = 0; i < NSLOT; i++) top = max(top, slotUsed[i]);
+  slotUsed[s] = top + 1;
+  prefs.putBytes("used", slotUsed, sizeof(slotUsed));
+}
+
+// ---------- memory card ----------
+bool mounted = false;
+void cardStart() {
+  if (mounted && SD.exists("/")) return;
+  SD.end();
+  mounted = SD.begin(PIN_SD_CS, SPI, 20000000, "/sd", 5, false);
+  if (!mounted) { SD.end(); mounted = SD.begin(PIN_SD_CS, SPI, 4000000, "/sd", 5, false); }
+}
+void cardPath(const Game &g, char *out, size_t cap) {
+  if (g.where == 0) snprintf(out, cap, "/sd/games/%s.bin", g.name);
+  else if (g.where == 1) snprintf(out, cap, "/sd/games/%c/%s.bin", nameCh(g.name[0]), g.name);
+  else snprintf(out, cap, "/sd/%s.bin", g.name);
+}
+
+DIR *dir = nullptr;
+int scanPart = 0;       // 0 the top of the card, 1 /games, 2 and up the letter folders
+char letters[40];
+int nLetters = 0, slotGames = 0;
+
+void hostScanBegin() {
+  if (dir) { closedir(dir); dir = nullptr; }
   nGames = 0;
-  static uint8_t cat[32 + NSLOT * 32];
-  bool haveCat = false;
-  const esp_partition_t *cp = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x40, "ddcat");
-  if (cp && esp_partition_read(cp, 0, cat, sizeof(cat)) == ESP_OK && memcmp(cat, "DDCAT1", 6) == 0) haveCat = true;
-  if (haveCat) {
-    char nm[17];
-    size_t k = 0;
-    while (k < 16 && cat[8 + k] >= 32 && cat[8 + k] <= 126) { nm[k] = toupper(cat[8 + k]); k++; }
-    nm[k] = 0;
-    while (k > 0 && nm[k - 1] == ' ') nm[--k] = 0;
-    if (k > 0) strcpy(owner, nm);
-  }
+  nLetters = 0;
+  scanPart = 0;
+  catalogRead();
   for (int i = 0; i < NSLOT; i++) {
-    const esp_partition_t *p = esp_partition_find_first(ESP_PARTITION_TYPE_APP, (esp_partition_subtype_t)(ESP_PARTITION_SUBTYPE_APP_OTA_0 + i), NULL);
-    if (!p) continue;
-    uint8_t magic = 0;
-    if (esp_partition_read(p, 0, &magic, 1) != ESP_OK || magic != 0xE9) continue;
-    esp_app_desc_t desc;
-    if (esp_ota_get_partition_description(p, &desc) != ESP_OK) continue;
-    Slot &g = games[nGames++];
-    g.part = p;
-    g.name[0] = 0;
-    if (haveCat) {
-      const char *nm = (const char *)cat + 32 + i * 32;
-      size_t k = 0;
-      while (k < sizeof(g.name) - 1 && k < 31 && nm[k] >= 32 && nm[k] <= 126) { g.name[k] = toupper(nm[k]); k++; }
-      g.name[k] = 0;
-    }
-    if (!g.name[0]) strcpy(g.name, "GAME");
+    if (!slotFull(i)) continue;
+    Game &g = games[nGames++];
+    memset(&g, 0, sizeof(g));
+    g.where = 255;
+    g.slot = i;
+    for (int k = 0; k < 31 && catalog[32 + i * 32 + k] >= 32 && catalog[32 + i * 32 + k] <= 126; k++) g.name[k] = toupper(catalog[32 + i * 32 + k]);
+    if (!g.name[0]) snprintf(g.name, sizeof(g.name), "GAME %d", i + 1);
+  }
+  slotGames = nGames;
+  cardStart();
+  cardIn = mounted;
+}
+
+void scanFile(const char *fn, uint8_t where) {
+  int n = strlen(fn);
+  if (fn[0] == '.' || n < 5 || n > 35 || strcasecmp(fn + n - 4, ".bin") != 0) return;
+  char nm[32];
+  memcpy(nm, fn, n - 4);
+  nm[n - 4] = 0;
+  if (where == 1 && nameCh(nm[0]) != letters[scanPart - 2]) return;
+  for (int i = 0; i < slotGames; i++) if (nameCmp(games[i].name, nm) == 0) {
+    strcpy(games[i].name, nm);
+    games[i].where = where;
+    return;
+  }
+  if (nGames >= gameRoom) return;
+  Game &g = games[nGames++];
+  memset(&g, 0, sizeof(g));
+  strcpy(g.name, nm);
+  g.where = where;
+  g.slot = -1;
+}
+
+void scanFinish() {
+  sortGames();
+  int n = 0;
+  for (int i = 0; i < nGames; i++) if (!n || nameCmp(games[n - 1].name, games[i].name) != 0) games[n++] = games[i];
+  nGames = n;
+  static uint32_t fav[64];
+  size_t have = prefs.getBytes("fav", fav, sizeof(fav)) / 4;
+  uint32_t last = prefs.getUInt("last", 0);
+  for (int i = 0; i < nGames; i++) {
+    uint32_t h = nameHash(games[i].name);
+    for (size_t k = 0; k < have; k++) if (fav[k] == h) games[i].fav = 1;
+    if (h == last) homeSel = i;
+  }
+  catalogMarks();
+}
+
+bool hostScanStep() {
+  if (!cardIn) { scanFinish(); return true; }
+  if (!dir) {
+    char p[24];
+    if (scanPart == 0) strcpy(p, "/sd");
+    else if (scanPart == 1) strcpy(p, "/sd/games");
+    else if (scanPart - 2 < nLetters) snprintf(p, sizeof(p), "/sd/games/%c", letters[scanPart - 2]);
+    else { scanFinish(); return true; }
+    dir = opendir(p);
+    if (!dir) { scanPart++; return false; }
+  }
+  uint32_t t0 = millis();
+  while (millis() - t0 < 25) {
+    struct dirent *e = readdir(dir);
+    if (!e) { closedir(dir); dir = nullptr; scanPart++; break; }
+    if (e->d_type == DT_DIR) {
+      if (scanPart == 1 && e->d_name[0] && !e->d_name[1] && nLetters < 40) letters[nLetters++] = nameCh(e->d_name[0]);
+    } else scanFile(e->d_name, scanPart == 0 ? 2 : scanPart == 1 ? 0 : 1);
+  }
+  return false;
+}
+
+// ---------- card to slot ----------
+uint8_t buf[4096];
+FILE *loadF = nullptr;
+esp_ota_handle_t ota = 0;
+uint32_t loadDone = 0, loadSize = 0;
+int loadGame = -1, loadSlot = -1;
+const char *hostError() { return err; }
+
+void loadDrop() {
+  if (loadF) { fclose(loadF); loadF = nullptr; }
+  if (ota) { esp_ota_abort(ota); ota = 0; }
+  if (loadSlot >= 0) {  // leave the slot empty instead of half a game
+    const esp_partition_t *p = slotPart(loadSlot);
+    if (p) esp_partition_erase_range(p, 0, 4096);
+    catalogName(loadSlot, "");
+    if (loadGame >= 0) games[loadGame].slot = -1;
   }
 }
 
-// ---------- drawing ----------
-void textC(const char *s, int y, uint8_t size, uint16_t col) {
-  int w = strlen(s) * 6 * size;
-  cv->setTextSize(size);
-  cv->setTextColor(col);
-  cv->setCursor((SW - w) / 2, y);
-  cv->print(s);
-}
+int hostLoadBegin(int gi) {
+  Game &g = games[gi];
+  loadGame = gi;
+  loadSlot = -1;
+  if (g.where == 255) {
+    if (g.slot >= 0) return 2;
+    err = "That game is not on the deck anymore.";
+    return 0;
+  }
+  char path[64];
+  cardPath(g, path, sizeof(path));
+  struct stat st;
+  loadF = stat(path, &st) == 0 ? fopen(path, "rb") : nullptr;
+  if (!loadF) {
+    if (g.slot >= 0) return 2;   // the copy on the deck still plays
+    err = "The card will not open that game.";
+    return 0;
+  }
+  loadSize = st.st_size;
+  static uint8_t head[sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t)];
+  const esp_image_header_t *ih = (const esp_image_header_t *)head;
+  const esp_app_desc_t *ad = (const esp_app_desc_t *)(head + sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t));
+  err = "";
+  if (fread(head, 1, sizeof(head), loadF) != sizeof(head) || ih->magic != ESP_IMAGE_HEADER_MAGIC || ad->magic_word != ESP_APP_DESC_MAGIC_WORD) err = "That file is not a Dick Deck game.";
+  else if (ih->chip_id != ESP_CHIP_ID_ESP32C6) err = "That game was made for a different board.";
+  else if (loadSize > slotRoom(NSLOT - 1)) err = "That game is too big. First time for everything.";
+  if (err[0]) { fclose(loadF); loadF = nullptr; return 0; }
 
-uint8_t fitSize(const char *s, int maxSize) {
-  int n = strlen(s);
-  for (int sz = maxSize; sz > 1; sz--) if (n * 6 * sz <= SW - 8) return sz;
+  if (g.slot >= 0) {
+    esp_app_desc_t have;
+    if (esp_ota_get_partition_description(slotPart(g.slot), &have) == ESP_OK && memcmp(have.app_elf_sha256, ad->app_elf_sha256, 32) == 0) {
+      fclose(loadF);
+      loadF = nullptr;
+      return 2;
+    }
+  }
+  // its own slot, or an empty one, or the one played longest ago whose game is also on the card
+  // small games stay out of the big slot unless nothing else is open
+  int pick = g.slot >= 0 && slotRoom(g.slot) >= loadSize ? g.slot : -1;
+  if (pick < 0) {
+    int holder[NSLOT];
+    for (int i = 0; i < NSLOT; i++) holder[i] = -1;
+    for (int i = 0; i < nGames; i++) if (games[i].slot >= 0) holder[games[i].slot] = i;
+    for (int i = 0; i < NSLOT && pick < 0; i++) if (holder[i] < 0 && slotRoom(i) >= loadSize) pick = i;
+    if (pick < 0) for (int i = 0; i < NSLOT; i++) if (holder[i] >= 0 && slotRoom(i) >= loadSize && games[holder[i]].where != 255 && (pick < 0 || slotRoom(i) < slotRoom(pick) || (slotRoom(i) == slotRoom(pick) && slotUsed[i] < slotUsed[pick]))) pick = i;
+    if (pick < 0) {
+      err = "The deck is full of games that are not on the card. Use Stuff the card first.";
+      fclose(loadF);
+      loadF = nullptr;
+      return 0;
+    }
+    if (holder[pick] >= 0) games[holder[pick]].slot = -1;
+  }
+  loadSlot = pick;
+  rewind(loadF);
+  if (esp_ota_begin(slotPart(pick), OTA_WITH_SEQUENTIAL_WRITES, &ota) != ESP_OK) {
+    ota = 0;
+    err = "The deck would not take it.";
+    loadDrop();
+    return 0;
+  }
+  loadDone = 0;
   return 1;
 }
 
-void drawLogo(int y) {
-  textC(owner, y + (4 - fitSize(owner, 4)) * 4, fitSize(owner, 4), C_BRAND);
-  textC("DECK", y + 34, 4, C_INK);
-  textC("THE WORLD'S SMALLEST DECK", y + 72, 1, C_SOFT);
+int hostLoadStep() {
+  for (int k = 0; k < 2 && loadDone < loadSize; k++) {
+    size_t n = fread(buf, 1, min((uint32_t)sizeof(buf), loadSize - loadDone), loadF);
+    if (n == 0) { err = "The card stopped halfway."; loadDrop(); return -1; }
+    if (esp_ota_write(ota, buf, n) != ESP_OK) { err = "The deck stopped halfway."; loadDrop(); return -1; }
+    loadDone += n;
+  }
+  if (loadDone < loadSize) return (int)((uint64_t)loadDone * 990 / loadSize);
+  fclose(loadF);
+  loadF = nullptr;
+  esp_err_t r = esp_ota_end(ota);
+  ota = 0;
+  if (r != ESP_OK) { err = "The file on the card is broken."; loadDrop(); return -1; }
+  games[loadGame].slot = loadSlot;
+  catalogName(loadSlot, games[loadGame].name);
+  catalogMarks();
+  return 1000;
 }
 
-void splash() {
-  for (int f = 0; f <= 20; f++) {
-    cv->fillScreen(C_BG);
-    int r = f * 12;
-    cv->fillCircle(SW / 2, SH / 2, r, C_BRAND2);
-    cv->fillCircle(SW / 2, SH / 2, max(0, r - 18), C_BG);
-    drawLogo(110);
-    cv->flush();
-    delay(25);
-  }
-  delay(400);
-}
-
-#define LIST_TOP 70
-#define ROW_H 56
-const uint16_t PAL[6] = { rgb(232, 72, 40), rgb(40, 140, 230), rgb(60, 170, 90), rgb(160, 80, 200), rgb(240, 150, 30), rgb(20, 160, 160) };
-
-float scrollY = 0, scrollV = 0;
-int pressed = -1;
-
-void drawMenu() {
-  cv->fillScreen(C_BG);
-  for (int i = 0; i < nGames; i++) {
-    int y = LIST_TOP + i * ROW_H - (int)scrollY;
-    if (y < LIST_TOP - ROW_H || y > SH) continue;
-    Slot &g = games[i];
-    cv->fillRoundRect(8, y + 3, SW - 16, ROW_H - 6, 8, pressed == i ? C_LINE : C_CARD);
-    cv->drawRoundRect(8, y + 3, SW - 16, ROW_H - 6, 8, C_LINE);
-    cv->fillRoundRect(14, y + 9, 38, 38, 7, PAL[i % 6]);
-    cv->setTextColor(0xFFFF);
-    cv->setTextSize(3);
-    cv->setCursor(24, y + 17);
-    cv->print(g.name[0]);
-    cv->setTextSize(1);
-    cv->setTextColor(C_INK);
-    cv->setCursor(60, y + 18);
-    char shown[17];
-    strncpy(shown, g.name, 16);
-    shown[16] = 0;
-    cv->print(shown);
-    cv->setTextColor(C_SOFT);
-    cv->setCursor(60, y + 32);
-    cv->print("TAP TO PLAY");
-  }
-  cv->fillRect(0, 0, SW, LIST_TOP, C_BG);
-  // header: <NAME> DECK on one line, shrunk to fit
-  char title[24];
-  snprintf(title, sizeof(title), "%s DECK", owner);
-  uint8_t ts = fitSize(title, 3);
-  int tw = strlen(title) * 6 * ts;
-  int tx = (SW - tw) / 2;
-  int ty = 14 + (3 - ts) * 4;
-  cv->setTextSize(ts);
-  cv->setTextColor(C_BRAND);
-  cv->setCursor(tx, ty);
-  cv->print(owner);
-  cv->setTextColor(C_INK);
-  cv->print(" DECK");
-  cv->drawFastHLine(10, 46, SW - 20, C_BRAND2);
-  char count[24];
-  snprintf(count, sizeof(count), nGames == 1 ? "%d GAME" : "%d GAMES", nGames);
-  cv->setTextSize(1);
-  cv->setTextColor(C_SOFT);
-  cv->setCursor(10, 54);
-  cv->print(count);
-  if (nGames == 0) {
-    textC("SEND A GAME FROM THE", 150, 1, C_SOFT);
-    textC("DICK DECK SITE OVER USB", 164, 1, C_SOFT);
-  }
-  cv->flush();
-}
-
-void boot(int i) {
-  Slot &g = games[i];
-  cv->fillScreen(C_BG);
-  drawLogo(60);
-  textC(g.name, 180, 2, C_INK);
-  textC("STARTING", 210, 1, C_SOFT);
-  cv->flush();
-  if (esp_ota_set_boot_partition(g.part) == ESP_OK) {
-    delay(250);
+void hostBoot(int gi) {
+  int s = games[gi].slot;
+  if (s >= 0 && slotPart(s) && esp_ota_set_boot_partition(slotPart(s)) == ESP_OK) {
+    slotTouch(s);
+    prefs.putBool("playing", true);
+    prefs.end();
+    delay(60);
     ESP.restart();
   }
-  textC("THIS GAME WILL NOT START", 236, 1, C_BRAND);
-  cv->flush();
-  delay(1500);
+  note("It won't start", "Send that game to the deck again.", S_HOME);
+}
+
+// ---------- slot to card ----------
+int stashList[NSLOT], stashN = 0, stashAt = 0;
+uint32_t stashLen = 0, stashDone = 0;
+FILE *stashF = nullptr;
+char stashTmp[64], stashEnd[64];
+
+int hostStashBegin() {
+  if (stashF) { fclose(stashF); stashF = nullptr; }
+  stashN = stashAt = 0;
+  for (int i = 0; i < nGames; i++) if (games[i].slot >= 0 && games[i].where == 255) stashList[stashN++] = i;
+  return stashN;
+}
+int hostStashStep() {
+  if (stashAt >= stashN) return 1000;
+  Game &g = games[stashList[stashAt]];
+  const esp_partition_t *p = slotPart(g.slot);
+  if (!stashF) {
+    esp_partition_pos_t pos = { p->address, p->size };
+    esp_image_metadata_t meta;
+    if (esp_image_get_metadata(&pos, &meta) != ESP_OK) { err = "One of the games on the deck is broken."; return -1; }
+    stashLen = meta.image_len;
+    stashDone = 0;
+    for (char *c = g.name; *c; c++) if (strchr("\\/:*?\"<>|", *c)) *c = ' ';
+    char L = nameCh(g.name[0]);
+    if (!isalnum((unsigned char)L)) { err = "A game name has to start with a letter or a number."; return -1; }
+    mkdir("/sd/games", 0777);
+    snprintf(stashTmp, sizeof(stashTmp), "/sd/games/%c", L);
+    mkdir(stashTmp, 0777);
+    snprintf(stashTmp, sizeof(stashTmp), "/sd/games/%c/copying.tmp", L);
+    snprintf(stashEnd, sizeof(stashEnd), "/sd/games/%c/%s.bin", L, g.name);
+    stashF = fopen(stashTmp, "wb");
+    if (!stashF) { err = "The card will not take it. It may be full or locked."; return -1; }
+  }
+  for (int k = 0; k < 4 && stashDone < stashLen; k++) {
+    uint32_t n = min((uint32_t)sizeof(buf), stashLen - stashDone);
+    if (esp_partition_read(p, stashDone, buf, n) != ESP_OK || fwrite(buf, 1, n, stashF) != n) {
+      fclose(stashF);
+      stashF = nullptr;
+      remove(stashTmp);
+      err = "The card stopped halfway.";
+      return -1;
+    }
+    stashDone += n;
+  }
+  if (stashDone >= stashLen) {
+    bool ok = fclose(stashF) == 0;
+    stashF = nullptr;
+    remove(stashEnd);
+    if (!ok || rename(stashTmp, stashEnd) != 0) { err = "The card would not finish the copy."; return -1; }
+    g.where = 1;
+    catalogMarks();
+    stashAt++;
+    stashDone = 0;
+    if (stashAt >= stashN) return 1000;
+  }
+  return (int)((stashAt * 1000 + (stashLen ? (uint64_t)stashDone * 1000 / stashLen : 0)) / stashN);
+}
+
+// ---------- settings ----------
+void hostLight(int level) {
+  static const uint8_t L[4] = { 45, 100, 170, 255 };
+  analogWrite(PIN_BL, L[level & 3]);
+}
+void hostSave() {
+  static uint32_t fav[64];
+  int n = 0;
+  for (int i = 0; i < nGames && n < 64; i++) if (games[i].fav) fav[n++] = nameHash(games[i].name);
+  if (n) prefs.putBytes("fav", fav, n * 4); else prefs.remove("fav");
+  prefs.putUInt("last", nGames ? nameHash(games[homeSel].name) : 0);
+  prefs.putUInt("joke", jokeCounter);
+  prefs.putInt("light", brightness);
 }
 
 // ---------- main ----------
 void setup() {
   Serial.begin(115200);
-
-  // the SD card shares the screen wires; keep it off the bus
+  // screen and memory card share one set of wires, so both go through the same SPI driver
   pinMode(PIN_SD_CS, OUTPUT);
   digitalWrite(PIN_SD_CS, HIGH);
-
-  // same screen setup Ascend Mini uses on this board
-  bus = new Arduino_ESP32SPI(PIN_DC, PIN_CS, PIN_SCK, PIN_MOSI, GFX_NOT_DEFINED);
-  panel = new Arduino_ST7789(bus, PIN_RST, 0, false, SW, SH, 34, 0, 34, 0);
+  pinMode(PIN_CS, OUTPUT);
+  digitalWrite(PIN_CS, HIGH);
+  SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI, -1);
+  bus = new Arduino_HWSPI(PIN_DC, PIN_CS, PIN_SCK, PIN_MOSI, PIN_MISO, &SPI, true);
+  panel = new Arduino_ST7789(bus, PIN_RST, 0, false, DW, DH, 34, 0, 34, 0);
   panel->begin(40000000);
   jd9853Init();
   panel->setRotation(0);
-  pinMode(PIN_BL, OUTPUT);
-  digitalWrite(PIN_BL, HIGH);
-  cv = new Arduino_Canvas(SW, SH, panel);
+  cv = new Arduino_Canvas(DW, DH, panel);
   cv->begin(GFX_SKIP_OUTPUT_BEGIN);
+  // room for the game list, always leaving 56 KB free for the card and the copying
+  gameRoom = MAX_GAMES;
+  while (gameRoom > 200 && (sizeof(Game) * gameRoom + 57344 > ESP.getFreeHeap() || sizeof(Game) * gameRoom > ESP.getMaxAllocHeap())) gameRoom -= 100;
+  games = (Game *)malloc(sizeof(Game) * gameRoom);
 
   // every boot lands back here unless a game is picked
   const esp_partition_t *fac = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, NULL);
   if (fac && esp_ota_get_boot_partition() != fac) esp_ota_set_boot_partition(fac);
 
+  prefs.begin("dickdeck", false);
+  bool quick = prefs.getBool("playing", false);
+  if (quick) prefs.putBool("playing", false);
+  brightness = constrain(prefs.getInt("light", 3), 0, 3);
+  jokeCounter = prefs.getUInt("joke", 0);
+  prefs.getBytes("used", slotUsed, sizeof(slotUsed));
+  catalogRead();
+  launcherInit((px *)cv->getFramebuffer(), esp_random(), quick);
+  launcherFrame(millis(), false, 0, 0);
+  cv->flush();
+  hostLight(brightness);
   touchInit();
-  scanSlots();
-  splash();
-  Serial.println("DICKDECK " OS_VERSION);
+  Serial.println("DICKDECK " LAUNCHER_VERSION);
+  Serial.printf("ROOM %d FREE %u\n", gameRoom, (unsigned)ESP.getFreeHeap());
 }
 
-bool wasDown = false;
-int downY = 0, lastY = 0;
-bool dragged = false;
-uint32_t lastFrame = 0;
-
+uint32_t lastFrame = 0, lastCard = 0;
 void loop() {
   uint32_t now = millis();
-  if (now - lastFrame < 20) { delay(2); return; }
+  if (now - lastFrame < 25) { delay(1); return; }
   lastFrame = now;
-
   touchRead();
-  float maxScroll = max(0, nGames * ROW_H - (SH - LIST_TOP));
-  if (touchDown) {
-    if (!wasDown) { downY = lastY = touchY; dragged = false; scrollV = 0; }
-    if (abs(touchY - downY) > 8) dragged = true;
-    if (dragged) { scrollV = -(touchY - lastY); scrollY += scrollV; pressed = -1; }
-    else if (downY > LIST_TOP) {
-      int idx = (int)((downY - LIST_TOP + scrollY) / ROW_H);
-      pressed = (idx >= 0 && idx < nGames) ? idx : -1;
+  launcherFrame(now, touchDown, touchX, touchY);
+  cv->flush();
+  delay(1);
+  // notice when the card is pulled out
+  if (cardIn && scene == S_HOME && !wiping && !touchDown && now - lastCard > 1500) {
+    lastCard = now;
+    if (!SD.exists("/")) {
+      delay(20);
+      if (!SD.exists("/")) { mounted = cardIn = false; launcherCardGone(); }
     }
-    lastY = touchY;
-  } else {
-    if (wasDown && !dragged && pressed >= 0) {
-      int pick = pressed;
-      pressed = -1;
-      boot(pick);
-    }
-    pressed = -1;
-    scrollY += scrollV;
-    scrollV *= 0.9f;
-    if (fabsf(scrollV) < 0.2f) scrollV = 0;
   }
-  if (scrollY < 0) { scrollY = 0; scrollV = 0; }
-  if (scrollY > maxScroll) { scrollY = maxScroll; scrollV = 0; }
-  wasDown = touchDown;
-  drawMenu();
 }

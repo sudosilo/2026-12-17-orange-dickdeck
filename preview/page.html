@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<!-- GREEN PHONE EDIT. Built by preview/build.sh, edit preview/page.html instead of web/launcher.html -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="only light">
+<title>Dick Deck launcher</title>
+<style>
+  :root { color-scheme: only light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff8ec; color: #2b1b3d; font: 16px/1.4 system-ui, sans-serif; text-align: center; }
+  main { max-width: 420px; margin: 0 auto; padding: 14px 12px 28px; }
+  #shell { display: inline-block; background: #2b1b3d; border-radius: 34px; padding: 14px; line-height: 0; }
+  canvas { width: min(300px, calc((100vh - 190px) * 0.5375)); min-width: 200px; aspect-ratio: 172 / 320; image-rendering: pixelated; border-radius: 22px; touch-action: none; cursor: pointer; }
+  #shell.real { border-radius: 9px; padding: 4px; margin: 180px 0; }
+  #shell.real canvas { width: 0.695in; min-width: 0; border-radius: 6px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px; }
+  button { font: inherit; padding: 11px 15px; border-radius: 12px; border: 2px solid #2b1b3d; background: #ffffff; color: #2b1b3d; cursor: pointer; }
+  button.hot { background: #ffd23f; }
+</style>
+</head>
+<body>
+<main>
+  <div id="shell"><canvas id="c" width="172" height="320" aria-label="Dick Deck screen"></canvas></div>
+  <div class="row">
+    <button id="card" class="hot">Pull the card out</button>
+    <button id="many">Stuff in 2,400 games</button>
+    <button id="size">Show actual size</button>
+    <button id="again">Restart</button>
+  </div>
+</main>
+<script>
+  const WASM = "@@WASM@@";
+  const bytes = Uint8Array.from(atob(WASM), (c) => c.charCodeAt(0));
+  const $ = (id) => document.getElementById(id);
+  const cv = $("c"), ctx = cv.getContext("2d"), img = ctx.createImageData(172, 320);
+  const none = new Proxy({}, { get: () => () => 0 });
+  let ex = null, at = 0, extra = 0, inCard = true, t0 = 0, down = 0, held = 0, x = 0, y = 0;
+  async function start() {
+    const mod = await WebAssembly.compile(bytes), imp = {};
+    for (const i of WebAssembly.Module.imports(mod)) imp[i.module] = none;
+    ex = (await WebAssembly.instantiate(mod, imp)).exports;
+    if (ex._initialize) ex._initialize();
+    at = ex.start((Math.random() * 1e9) | 1, extra);
+    inCard = true; $("card").textContent = "Pull the card out"; t0 = performance.now() - 1000;
+  }
+  function spot(e) { const r = cv.getBoundingClientRect(); x = Math.max(0, Math.min(171, ((e.clientX - r.left) / r.width * 172) | 0)); y = Math.max(0, Math.min(319, ((e.clientY - r.top) / r.height * 320) | 0)); }
+  cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); spot(e); down = held = 1; };
+  cv.onpointermove = (e) => { if (down) spot(e); };
+  cv.onpointerup = cv.onpointercancel = () => { down = 0; };
+  let last = 0;
+  function tick(now) {
+    requestAnimationFrame(tick);
+    if (!ex || now - last < 31) return;
+    last = now;
+    ex.frame((now - t0) | 0, down || held ? 1 : 0, x, y); held = 0;
+    const s = new Uint16Array(ex.memory.buffer, at, 172 * 320), d = img.data;
+    for (let i = 0, k = 0; i < s.length; i++) { const p = s[i]; d[k++] = (p >> 11) * 255 / 31; d[k++] = ((p >> 5) & 63) * 255 / 63; d[k++] = (p & 31) * 255 / 31; d[k++] = 255; }
+    ctx.putImageData(img, 0, 0);
+  }
+  $("card").onclick = () => { inCard = !inCard; ex.card(inCard ? 1 : 0); $("card").textContent = inCard ? "Pull the card out" : "Put it back in"; };
+  $("many").onclick = () => { extra = extra ? 0 : 2400; $("many").textContent = extra ? "Back to the real games" : "Stuff in 2,400 games"; start(); };
+  $("size").onclick = () => { const r = $("shell").classList.toggle("real"); $("size").textContent = r ? "Make it bigger" : "Show actual size"; };
+  $("again").onclick = start;
+  start(); requestAnimationFrame(tick);
+</script>
+</body>
+</html>

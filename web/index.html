@@ -39,6 +39,13 @@
   <p class="tag">THE WORLD'S SMALLEST DECK</p>
 </header>
 <main>
+  <!-- GREEN PHONE EDIT: the launcher can be tried here before it goes on the deck -->
+  <div class="card">
+    <h2>Try the new launcher</h2>
+    <p>The same launcher that runs on the deck, running in this browser.</p>
+    <a href="launcher.html" style="display:inline-block;padding:12px 20px;border-radius:10px;border:2px solid #e84828;background:#e84828;color:#fff;text-decoration:none">OPEN IT</a>
+  </div>
+
   <div class="card">
     <h2>Before every write</h2>
     <p>Unplug the deck. Hold BOOT, plug in the USB cable, press and release RESET, then let go of BOOT. Do this before INSTALL and before each SEND TO DECK.</p>
@@ -63,7 +70,7 @@
 
   <div class="card">
     <h2>Games</h2>
-    <p class="soft">Check the games to send and press SEND TO DECK once. Each game goes in the next free slot, or over the same game if it is already on the deck. The deck holds eleven games plus one big slot for Air Hunt. After the Dick Deck OS update with the big slot, press INSTALL once, then send any games again that are missing from the menu. On the deck, tap a game to play it. Tap MENU on the game's title screen, press RESET, or hold BOOT for three seconds to go back to the menu.</p>
+    <p class="soft">Check the games to send and press SEND TO DECK once. Each game goes in the next free slot, or over the same game if it is already on the deck. The memory card holds thousands of games. Send up to twelve at a time, then turn the deck on with a card in and it moves them onto the card, which makes room for the next batch. Press INSTALL once before sending, then send any games again that are missing from the deck. On the deck, swipe to a cartridge and tap it to play. Tap MENU on the game's title screen, press RESET, or hold BOOT for three seconds to go back to the menu.</p>
     <div id="games"></div>
     <div class="row"><button id="sendBtn">SEND TO DECK</button></div>
     <div class="bar" id="sendBar"><i></i></div>
@@ -265,6 +272,7 @@
     const show = shower("sendBar", "sendLog");
     const picked = [...document.querySelectorAll(".pick")].filter((c) => c.checked).map((c) => GAMES[+c.dataset.gi]);
     if (!picked.length) { show("Check at least one game.", null); return; }
+    if (picked.length > NSLOT) { show("Send up to twelve at a time. Turn the deck on with a card in between batches and it moves them to the card.", null); return; }
     try {
       const imgs = [];
       for (const g of picked) {
@@ -291,8 +299,10 @@
           for (let i = 0; i < NSLOT; i++) if (!taken.has(i) && used[i] && valid && fits(i) && nameAt(i).toUpperCase() === g.name.toUpperCase()) { pick = i; break; }
           // normal games fill the normal slots first, so the big slot stays open for a radio game
           if (pick < 0) for (let i = 0; i < NSLOT; i++) if (!taken.has(i) && !used[i] && fits(i)) { pick = i; break; }
+          // GREEN PHONE EDIT: a slot marked C holds a game that is also on the memory card, so it can be reused
+          if (pick < 0) for (let i = 0; i < NSLOT; i++) if (!taken.has(i) && valid && fits(i) && cat[32 + i * 32 + 31] === 67) { pick = i; break; }
           if (pick < 0 && data.length > 0x80000) throw new Error(g.name + " needs the big slot and " + (nameAt(NSLOT - 1) || "another game") + " is in it");
-          if (pick < 0) throw new Error("the deck is full");
+          if (pick < 0) throw new Error("the deck is full. Turn it on with a memory card in so it can move its games to the card, then send again");
           taken.add(pick);
           for (let k = 0; k < 32; k++) cat[32 + pick * 32 + k] = 0;
           cat.set(new TextEncoder().encode(g.name.slice(0, 31)), 32 + pick * 32);
