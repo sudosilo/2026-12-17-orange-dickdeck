@@ -12,8 +12,6 @@
     const mod = await import("https://cdn.jsdelivr.net/npm/web-serial-polyfill@1.0.15/dist/serial.js");
     Object.defineProperty(navigator, "serial", { value: mod.serial, configurable: true });
   }
-  window.dispatchEvent(new Event("serial-ready"));
-  await import("https://unpkg.com/esp-web-tools@10.2.1/dist/web/install-button.js?module");
 </script>
 <style>
   :root { color-scheme: only light; }
@@ -60,11 +58,10 @@
   <div class="card">
     <h2>Install Dick Deck OS</h2>
     <p>Plug the deck in with a USB cable and press INSTALL. This puts the boot menu on the deck. Games on the SD card stay where they are.</p>
-    <esp-web-install-button manifest="dickdeck-manifest.json">
-      <button slot="activate">INSTALL</button>
-      <span slot="unsupported">This browser cannot reach USB boards. Open this page in Chrome.</span>
-    </esp-web-install-button>
-    <p class="soft" style="margin-top:10px">When the bar reaches 100% the deck is written. On Android the installer can sit there without finishing, so press RST on the deck to start Dick Deck OS. If the deck does not show in the list, hold BOOT while plugging it in.</p>
+    <button id="installBtn">INSTALL</button>
+    <div class="bar" id="ibar"><i></i></div>
+    <div id="ilog" class="soft" style="margin-top:10px"></div>
+    <p class="soft" style="margin-top:10px">If the deck does not show in the list, hold BOOT while plugging it in.</p>
   </div>
 
   <div class="card">
@@ -242,6 +239,64 @@
     list.append(row);
   }
   $("listBtn").onclick = checkDeck;
+
+  // Dick Deck OS installer: writes the four parts with esptool-js, then restarts the deck.
+  const PARTS = [
+    { path: "dickdeck-bootloader.bin", address: 0x0 },
+    { path: "dickdeck-partitions.bin", address: 0x8000 },
+    { path: "dickdeck-boot-app0.bin", address: 0xe000 },
+    { path: "dickdeck-os.bin", address: 0x10000 }
+  ];
+  const ilog = (t) => { $("ilog").textContent = t; };
+  const ibar = (p) => { $("ibar").style.display = p == null ? "none" : "block"; $("ibar").firstElementChild.style.width = Math.round((p || 0) * 100) + "%"; };
+  const within = (p, ms) => Promise.race([p, sleep(ms)]);
+  async function installOS() {
+    const btn = $("installBtn");
+    if (!("serial" in navigator)) { ilog("This browser cannot reach USB boards. Open this page in Chrome."); return; }
+    let port;
+    try { port = await navigator.serial.requestPort(); } catch (e) { ilog("No deck picked."); return; }
+    btn.disabled = true;
+    let transport;
+    try {
+      ilog("Getting Dick Deck OS.");
+      const files = [];
+      for (const p of PARTS) {
+        const r = await fetch(p.path + "?v=" + Date.now());
+        if (!r.ok) throw new Error("could not get " + p.path);
+        files.push({ address: p.address, u8: new Uint8Array(await r.arrayBuffer()) });
+      }
+      const { ESPLoader, Transport } = await import("https://cdn.jsdelivr.net/npm/esptool-js@0.5.4/bundle.js");
+      transport = new Transport(port, false);
+      const loader = new ESPLoader({ transport, baudrate: 115200, romBaudrate: 115200, terminal: { clean() {}, writeLine() {}, write() {} } });
+      ilog("Connecting to the deck.");
+      await loader.main();
+      const total = files.reduce((a, f) => a + f.u8.length, 0);
+      const before = files.map((f, i) => files.slice(0, i).reduce((a, g) => a + g.u8.length, 0));
+      ibar(0);
+      await loader.writeFlash({
+        fileArray: files.map((f) => ({ data: loader.ui8ToBstr(f.u8), address: f.address })),
+        flashSize: "keep", flashMode: "keep", flashFreq: "keep", eraseAll: false, compress: true,
+        reportProgress: (i, written, size) => {
+          const done = before[i] + (written / size) * files[i].u8.length;
+          ibar(done / total);
+          ilog("Writing " + Math.round((done / total) * 100) + "%");
+        }
+      });
+      ibar(1);
+      ilog("Written. Restarting the deck.");
+      await within(loader.after("hard_reset", true), 3000);
+      await within(transport.disconnect(), 2000);
+      ibar(null);
+      ilog("Dick Deck OS is on the deck.");
+    } catch (e) {
+      ibar(null);
+      ilog("Install stopped: " + (e && e.message ? e.message : e));
+      if (transport) await within(transport.disconnect(), 2000);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  $("installBtn").onclick = installOS;
 </script>
 </body>
 </html>

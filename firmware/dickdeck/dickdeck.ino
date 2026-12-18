@@ -21,7 +21,7 @@
 #include <esp_partition.h>
 
 #define OS_NAME "DICKDECK"
-#define OS_VERSION "1"
+#define OS_VERSION "2"
 
 #define SW 172
 #define SH 320
@@ -159,9 +159,6 @@ int nGames = 0;
 void sdStart() {
   pinMode(PIN_CS, OUTPUT);
   digitalWrite(PIN_CS, HIGH);
-  pinMode(PIN_SD_CS, OUTPUT);
-  digitalWrite(PIN_SD_CS, HIGH);
-  SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI, -1);
   sdOk = SD.begin(PIN_SD_CS, SPI, 20000000, "/sd", 3, false);
   if (!sdOk) sdOk = SD.begin(PIN_SD_CS, SPI, 4000000, "/sd", 3, false);
   if (sdOk && !SD.exists("/games")) SD.mkdir("/games");
@@ -460,9 +457,13 @@ void setup() {
   Serial.begin(115200);
   pinMode(PIN_BOOT, INPUT_PULLUP);
 
-  sdStart();
-  if (sdOk) bus = new Arduino_HWSPI(PIN_DC, PIN_CS, PIN_SCK, PIN_MOSI, PIN_MISO, &SPI, true);
-  else bus = new Arduino_ESP32SPI(PIN_DC, PIN_CS, PIN_SCK, PIN_MOSI, GFX_NOT_DEFINED);
+  // screen and SD card share one SPI bus; the screen comes up first so it always shows something
+  pinMode(PIN_SD_CS, OUTPUT);
+  digitalWrite(PIN_SD_CS, HIGH);
+  pinMode(PIN_CS, OUTPUT);
+  digitalWrite(PIN_CS, HIGH);
+  SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI, -1);
+  bus = new Arduino_HWSPI(PIN_DC, PIN_CS, PIN_SCK, PIN_MOSI, PIN_MISO, &SPI, true);
   panel = new Arduino_ST7789(bus, PIN_RST, 0, false, SW, SH, 34, 0, 34, 0);
   panel->begin(40000000);
   jd9853Init();
@@ -471,6 +472,11 @@ void setup() {
   digitalWrite(PIN_BL, HIGH);
   cv = new Arduino_Canvas(SW, SH, panel);
   cv->begin(GFX_SKIP_OUTPUT_BEGIN);
+  cv->fillScreen(C_BG);
+  drawLogo(110);
+  textC("STARTING", 220, 1, C_SOFT);
+  cv->flush();
+  sdStart();
 
   touchInit();
   prefs.begin("dickdeck", false);
