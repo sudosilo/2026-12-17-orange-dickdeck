@@ -156,6 +156,15 @@ jobs:
             games/trebuchet
           ls -la build-treb
 
+      - name: Compile Lob Hill Mini
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=524288 \
+            --output-dir build-lob \
+            games/lobhill
+          ls -la build-lob
+
       - name: Check the partition table has the menu and game slots
         run: |
           GEN=$(find ~/.arduino15 -name gen_esp32part.py | head -1)
@@ -186,6 +195,7 @@ jobs:
           cp build-rogue/roguerail.ino.bin site/games/roguerail.bin
           cp build-brick/brickbreaker.ino.bin site/games/brickbreaker.bin
           cp build-treb/trebuchet.ino.bin site/games/trebuchet.bin
+          cp build-lob/lobhill.ino.bin site/games/lobhill.bin
           cp web/* site/
           ls -la site
 
