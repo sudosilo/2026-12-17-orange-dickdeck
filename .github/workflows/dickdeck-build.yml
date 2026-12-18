@@ -33,7 +33,7 @@ jobs:
       - name: Compile Dick Deck OS
         run: |
           arduino-cli compile \
-            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M,PartitionScheme=custom \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
             --output-dir build \
             firmware/dickdeck
           ls -la build
