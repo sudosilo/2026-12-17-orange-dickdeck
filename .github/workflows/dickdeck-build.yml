@@ -57,6 +57,24 @@ jobs:
             games/fairing
           ls -la build-fairing
 
+      - name: Compile Ore Hauler Mini
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=524288 \
+            --output-dir build-ore \
+            games/ore-hauler
+          ls -la build-ore
+
+      - name: Compile BIRDIXEL Mini
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=524288 \
+            --output-dir build-bird \
+            games/birdixel
+          ls -la build-bird
+
       - name: Check the partition table has the menu and game slots
         run: |
           GEN=$(find ~/.arduino15 -name gen_esp32part.py | head -1)
@@ -76,6 +94,8 @@ jobs:
           mkdir -p site/games
           cp build-fv/final-victor.ino.bin site/games/final-victor.bin
           cp build-fairing/fairing.ino.bin site/games/fairing.bin
+          cp build-ore/ore-hauler.ino.bin site/games/ore-hauler.bin
+          cp build-bird/birdixel.ino.bin site/games/birdixel.bin
           cp web/* site/
           ls -la site
 
