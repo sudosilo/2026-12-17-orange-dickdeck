@@ -183,6 +183,15 @@ jobs:
             games/bluebelt
           ls -la build-belt
 
+      - name: Compile Apartment Complex Micro
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=524288 \
+            --output-dir build-apt \
+            games/apartments
+          ls -la build-apt
+
       - name: Compile Road Sense
         run: |
           arduino-cli compile \
@@ -253,6 +262,7 @@ jobs:
           cp build-lob/lobhill.ino.bin site/games/lobhill.bin
           cp build-n43/nineteen43.ino.bin site/games/nineteen43.bin
           cp build-belt/bluebelt.ino.bin site/games/bluebelt.bin
+          cp build-apt/apartments.ino.bin site/games/apartments.bin
           cp build-road/roadsense.ino.bin site/games/roadsense.bin
           cp build-air/airhunt.ino.bin site/games/airhunt.bin
           cp build-glow/roomglow.ino.bin site/games/roomglow.bin
