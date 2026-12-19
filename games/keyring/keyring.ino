@@ -18,6 +18,7 @@
 #include <HTTPClient.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
+#include "keyring_types.h"
 
 #define SW 172
 #define SH 320
@@ -286,7 +287,6 @@ void serialPoll() {
 }
 
 // ---------- screen ----------
-struct Btn { int x, y, w, h; };
 Btn bMenu = { 36, 268, 100, 40 };
 bool inBtn(const Btn &b, int x, int y) { return x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h; }
 
