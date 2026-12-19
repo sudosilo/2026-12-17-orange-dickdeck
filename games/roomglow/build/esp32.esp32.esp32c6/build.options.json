@@ -1,0 +1,9 @@
+{
+  "additionalFiles": "../..,../..",
+  "compiler.optimization_flags": "-Os",
+  "customBuildProperties": "upload.maximum_size=1572864,build.warn_data_percentage=75",
+  "fqbn": "esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M,ZigbeeMode=zczr",
+  "hardwareFolders": "/root/.arduino15/packages",
+  "otherLibrariesFolders": "/root/Arduino/libraries",
+  "sketchLocation": "/home/claude/2026-12-17-orange-dickdeck/games/roomglow"
+}

@@ -201,6 +201,15 @@ jobs:
             games/airhunt
           ls -la build-air
 
+      - name: Compile Room Glow for the big slot
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M,ZigbeeMode=zczr \
+            --build-property upload.maximum_size=1572864 \
+            --output-dir build-glow \
+            games/roomglow
+          ls -la build-glow
+
       - name: Check the partition table has the menu and game slots
         run: |
           GEN=$(find ~/.arduino15 -name gen_esp32part.py | head -1)
@@ -237,6 +246,7 @@ jobs:
           cp build-belt/bluebelt.ino.bin site/games/bluebelt.bin
           cp build-road/roadsense.ino.bin site/games/roadsense.bin
           cp build-air/airhunt.ino.bin site/games/airhunt.bin
+          cp build-glow/roomglow.ino.bin site/games/roomglow.bin
           cp web/* site/
           ls -la site
 
