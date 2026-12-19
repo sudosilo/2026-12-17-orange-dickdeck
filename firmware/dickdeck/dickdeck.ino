@@ -395,8 +395,50 @@ int hostLoadStep() {
   return 1000;
 }
 
+// ---------- paid games ----------
+// A paid game carries the tag DDPAID1:<gumroad product id># (see deck_paid.h). It only starts when Key Ring
+// has saved a license for that product in NVS namespace ddlic, under k plus the FNV-1a hash of the product id.
+bool paidProduct(const esp_partition_t *p, char *pid, size_t cap) {
+  static const char tag[] = "DDPAID1:";
+  const size_t tl = sizeof(tag) - 1;
+  static uint8_t chunk[4096 + 64];
+  size_t keep = 0;
+  for (uint32_t at = 0; at < p->size; at += 4096) {
+    if (esp_partition_read(p, at, chunk + keep, 4096) != ESP_OK) return false;
+    size_t n = keep + 4096;
+    for (size_t i = 0; i + tl <= n; i++) {
+      if (chunk[i] != 'D' || memcmp(chunk + i, tag, tl) != 0) continue;
+      size_t k = 0, j = i + tl;
+      if (j + 48 > n && at + 4096 < p->size) break;   // tag cut off at the chunk edge, finish it next round
+      while (j < n && chunk[j] != '#' && chunk[j] >= 32 && chunk[j] <= 126 && k + 1 < cap) pid[k++] = chunk[j++];
+      pid[k] = 0;
+      return j < n && chunk[j] == '#' && k > 0;
+    }
+    if (at == 0) { const esp_image_header_t *ih = (const esp_image_header_t *)chunk; if (ih->magic != ESP_IMAGE_HEADER_MAGIC) return false; }
+    keep = 64;
+    memmove(chunk, chunk + n - keep, keep);
+  }
+  return false;
+}
+bool paidUnlocked(const char *pid) {
+  uint32_t h = 2166136261u;
+  for (const char *c = pid; *c; c++) { h ^= (uint8_t)*c; h *= 16777619u; }
+  char k[12];
+  snprintf(k, sizeof(k), "k%08lx", (unsigned long)h);
+  Preferences lic;
+  if (!lic.begin("ddlic", true)) return false;
+  bool ok = lic.getString(k, "").length() > 0;
+  lic.end();
+  return ok;
+}
+
 void hostBoot(int gi) {
   int s = games[gi].slot;
+  char pid[48];
+  if (s >= 0 && slotPart(s) && paidProduct(slotPart(s), pid, sizeof(pid)) && !paidUnlocked(pid)) {
+    note("Locked game", "Unlock it with Key Ring on the Dick Deck site.", S_HOME);
+    return;
+  }
   if (s >= 0 && slotPart(s) && esp_ota_set_boot_partition(slotPart(s)) == ESP_OK) {
     slotTouch(s);
     prefs.putBool("playing", true);

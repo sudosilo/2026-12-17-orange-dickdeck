@@ -10,7 +10,7 @@
 
 #define DW 172
 #define DH 320
-#define LAUNCHER_VERSION "8"
+#define LAUNCHER_VERSION "9"
 typedef uint16_t px;
 
 // ---------- shared state ----------

@@ -6,6 +6,6 @@ A web page installs the deck system over USB, then sends games to the deck one a
 
 Live at sudosilo.github.io/2026-12-17-orange-dickdeck/
 
-Latest change. 2026-12-18, v2026.12.18. Dick Deck OS v8 brought a new launcher with a swiping shelf of cartridges, letter by letter search, favorites and brightness. Games sent from the site now move onto the memory card by themselves, so the slot limit is gone. Air Hunt is a radio scavenger hunt over Wi-Fi, Bluetooth and Zigbee, and the deck has a big slot made for it. Road Sense reads road vibration from a deck clamped to the steering wheel. Blue Belt Micro, 1943, Lob Hill Mini and Trebuchet Mini were added as new games.
+Latest change. 2026-12-19, v2026.12.19b. Dick Deck OS v9 can sell games. Key Ring, a new app for the big slot, takes a Gumroad license key from the site over USB, joins Wi-Fi, checks the key with Gumroad and saves it on the deck. A key unlocks one deck, and refunded keys are turned away. A game tagged as paid with deck_paid.h only starts from the menu on a deck holding its license, and shows Locked game otherwise. The site has a new Unlock a game card.
 
 See CHANGELOG.md for the full history.

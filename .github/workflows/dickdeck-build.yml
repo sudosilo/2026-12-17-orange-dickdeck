@@ -210,6 +210,15 @@ jobs:
             games/roomglow
           ls -la build-glow
 
+      - name: Compile Key Ring for the big slot
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=1572864 \
+            --output-dir build-key \
+            games/keyring
+          ls -la build-key
+
       - name: Check the partition table has the menu and game slots
         run: |
           GEN=$(find ~/.arduino15 -name gen_esp32part.py | head -1)
@@ -247,6 +256,7 @@ jobs:
           cp build-road/roadsense.ino.bin site/games/roadsense.bin
           cp build-air/airhunt.ino.bin site/games/airhunt.bin
           cp build-glow/roomglow.ino.bin site/games/roomglow.bin
+          cp build-key/keyring.ino.bin site/games/keyring.bin
           cp web/* site/
           ls -la site
 

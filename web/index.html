@@ -30,6 +30,7 @@
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
   .bar { height: 10px; background: #f3e6da; border-radius: 6px; overflow: hidden; margin-top: 12px; display: none; }
   .bar i { display: block; height: 100%; width: 0; background: #e84828; }
+  input.plain { text-transform: none; width: 200px; }
   .log { margin-top: 10px; font-size: 14px; color: #786e6e; min-height: 20px; }
 </style>
 </head>
@@ -75,6 +76,16 @@
     <div class="row"><button id="sendBtn">SEND TO DECK</button></div>
     <div class="bar" id="sendBar"><i></i></div>
     <div class="log" id="sendLog"></div>
+  </div>
+
+  <div class="card">
+    <h2>Unlock a game</h2>
+    <p>Paid games need a license key from the Gumroad receipt. Send Key Ring to the deck, open Key Ring on the deck, leave it plugged in, then fill this in and press UNLOCK. The deck joins the Wi-Fi network and checks the key with Gumroad. A key unlocks one deck.</p>
+    <p class="soft">No BOOT steps for this one. Key Ring has to be open on the deck's screen.</p>
+    <div class="row"><input id="wifiName" class="plain" placeholder="Wi-Fi name" autocomplete="off" spellcheck="false"><input id="wifiPass" class="plain" type="password" placeholder="Wi-Fi password" autocomplete="off"></div>
+    <div class="row"><select id="paidGame"></select><input id="licKey" class="plain" placeholder="License key" autocomplete="off" spellcheck="false"></div>
+    <div class="row"><button id="unlockBtn">UNLOCK</button></div>
+    <div class="log" id="unlockLog"></div>
   </div>
 
 </main>
@@ -125,6 +136,7 @@
     { name: "Blue Belt Micro", letter: "B", color: "#2f7de1", url: "games/bluebelt.bin", blurb: "A clumsy ninja who never dies. Tilt to run, hold to jump higher. Grab the gold, hit the switch, find the door, and do not lose a shoe." },
     { name: "Road Sense", letter: "R", color: "#2f7de1", url: "games/roadsense.bin", blurb: "Clamp the deck to the steering wheel. It sorts road shake into smooth, dips, rough, coarse and bad road, spots the engine and counts hits. TRIP scores a drive." },
     { name: "Air Hunt", letter: "A", color: "#1b5fbf", url: "games/airhunt.bin", blurb: "A radio scavenger hunt over Wi-Fi, Bluetooth and Zigbee. Words hide in network and device names, fill the gaps on the hunt card, collect brands, makers and Zigbee and Thread networks. Goes in the big slot." },
+    { name: "Key Ring", letter: "K", color: "#1e6fe8", url: "games/keyring.bin", blurb: "Unlocks the games you buy. Open it on the deck, then use Unlock a game below. Goes in the big slot." },
     { name: "Room Glow", letter: "G", color: "#1e6bff", url: "games/roomglow.bin", blurb: "A color memory game played on Zigbee color bulbs in the room. Pair bulbs straight to the deck, watch the room, repeat the colors on four giant pads. ROOM ONLY scores double. Goes in the big slot." }
   ];
 
@@ -317,6 +329,63 @@
       show(picked.map((g) => g.name).join(" and ") + (picked.length > 1 ? " are" : " is") + " on the deck. Tap a game on the deck's menu.", null);
     } catch (e) {
       show("Sending stopped: " + (e && e.message ? e.message : e) + ".", null);
+    }
+  };
+  // Paid games: a game with pid (its Gumroad product id) is locked on the deck until Key Ring saves its license.
+  const PAID = GAMES.filter((g) => g.pid);
+  if (!PAID.length) $("paidGame").innerHTML = "<option value=''>No paid games yet</option>";
+  PAID.forEach((g) => { const o = document.createElement("option"); o.value = g.pid; o.textContent = g.name; $("paidGame").append(o); });
+  $("unlockBtn").onclick = async () => {
+    const log = (t) => { $("unlockLog").textContent = t; };
+    const ssid = $("wifiName").value.trim(), pass = $("wifiPass").value, pid = $("paidGame").value, key = $("licKey").value.trim();
+    if (!pid) { log("There is no paid game to unlock yet."); return; }
+    if (!ssid || !key) { log("Fill in the Wi-Fi name and the license key."); return; }
+    if (busy) { log("Another write is still running."); return; }
+    if (!("serial" in navigator)) { log("This browser cannot reach USB boards. Open this page in Chrome."); return; }
+    let port;
+    try { port = await navigator.serial.requestPort(); } catch (e) { log("No deck picked."); return; }
+    busy = true;
+    lockButtons(true);
+    let reader = null, writer = null;
+    try {
+      await port.open({ baudRate: 115200 });
+      writer = port.writable.getWriter();
+      reader = port.readable.getReader();
+      const enc = new TextEncoder(), dec = new TextDecoder();
+      const send = (t) => writer.write(enc.encode(t + "\n"));
+      let text = "";
+      const waitFor = async (re, ms) => {
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+          const m = text.match(re);
+          if (m) return m;
+          const r = await Promise.race([reader.read(), sleep(Math.max(50, end - Date.now())).then(() => null)]);
+          if (r && r.value) text += dec.decode(r.value);
+          if (r && r.done) break;
+        }
+        return text.match(re);
+      };
+      log("Talking to Key Ring.");
+      await send("HELLO");
+      if (!await waitFor(/KEYRING READY/, 6000)) throw new Error("Key Ring did not answer. Open Key Ring on the deck and try again");
+      text = "";
+      await send("WIFI " + ssid + "\t" + pass);
+      if (!await waitFor(/WIFI SAVED/, 6000)) throw new Error("Key Ring did not take the Wi-Fi network");
+      text = "";
+      log("Checking the key with Gumroad.");
+      await send("KEY " + pid + "\t" + key);
+      const m = await waitFor(/KEY (OK|NO) ([^\r\n]*)/, 45000);
+      if (!m) throw new Error("Key Ring stopped answering");
+      if (m[1] === "OK") log(m[2] + " is unlocked on this deck.");
+      else log("Not unlocked: " + m[2] + ".");
+    } catch (e) {
+      log("Unlock stopped: " + (e && e.message ? e.message : e) + ".");
+    } finally {
+      try { if (reader) { await within(reader.cancel(), 1000); reader.releaseLock(); } } catch (e) {}
+      try { if (writer) writer.releaseLock(); } catch (e) {}
+      try { await within(port.close(), 2000); } catch (e) {}
+      busy = false;
+      lockButtons(false);
     }
   };
 </script>
