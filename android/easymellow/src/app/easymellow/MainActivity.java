@@ -101,15 +101,15 @@ public final class MainActivity extends Activity implements Deck.Ear {
     }
     private boolean asked, resumed;
     private void dropDeck() { if (deck != null) deck.close(); deck = null; linked = false; say(); }
-    private final BroadcastReceiver news = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(i.getAction())) { asked = false; dropDeck(); } else findDeck(); } };
+    private final BroadcastReceiver news = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { if (!resumed) return; if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(i.getAction())) { asked = false; dropDeck(); } else findDeck(); } };
 
     private int tick;
     private final Runnable eye = new Runnable() { @Override public void run() {
         if (mix != null) { long t = played(); byte[] s = mix.heard(t); boolean blink = (SystemClock.uptimeMillis() / 170) % 2 == 0;
             for (int i = 0; i < 16; i++) { byte v = (byte) (s[i] == 1 || s[i] == 3 ? (blink ? 4 : 5) : s[i]); if (v != shown[i]) { shown[i] = v; paint(i, v == 2 || v == 4, v != 0); } }
             float p = t == Long.MAX_VALUE ? -1 : mix.place(t); beat.setProgress(p < 0 ? 0 : Math.round(p * 1000)); }
-        if (tick++ % 30 == 0) findDeck(); ui.postDelayed(this, 33); } };
+        if (tick++ % 30 == 0 && resumed) findDeck(); ui.postDelayed(this, 33); } };
     @Override protected void onStart() { super.onStart(); resumed = true; asked = false; startBand(); ui.post(eye); }
-    @Override protected void onStop() { resumed = false; ui.removeCallbacks(eye); if (mix != null) mix.cut(); stopBand(); super.onStop(); }
+    @Override protected void onStop() { resumed = false; ui.removeCallbacks(eye); if (mix != null) mix.cut(); stopBand(); dropDeck(); super.onStop(); }
     @Override protected void onDestroy() { unregisterReceiver(news); dropDeck(); super.onDestroy(); }
 }

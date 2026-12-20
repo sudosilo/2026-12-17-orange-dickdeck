@@ -210,6 +210,18 @@ jobs:
             games/airhunt
           ls -la build-air
 
+      - name: Compile Easy Mellow
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=524288 \
+            --output-dir build-mellow \
+            games/easymellow
+          ls -la build-mellow
+
+      - name: Build the Easy Mellow phone app
+        run: sh android/easymellow/build.sh 2026-12-20-green-easy-mellow-v1.apk
+
       - name: Compile Room Glow for the big slot
         run: |
           arduino-cli compile \
@@ -267,6 +279,8 @@ jobs:
           cp build-air/airhunt.ino.bin site/games/airhunt.bin
           cp build-glow/roomglow.ino.bin site/games/roomglow.bin
           cp build-key/keyring.ino.bin site/games/keyring.bin
+          cp build-mellow/easymellow.ino.bin site/games/easymellow.bin
+          cp 2026-12-20-green-easy-mellow-v1.apk site/
           cp web/* site/
           ls -la site
 
