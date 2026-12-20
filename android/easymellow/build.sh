@@ -2,7 +2,7 @@
 # GREEN PHONE EDIT: builds the Easy Mellow APK with the Android SDK tools only. Usage: build.sh out.apk
 set -e
 OUT=$(realpath -m "$1"); cd "$(dirname "$0")"
-BT=$(ls -d "$ANDROID_HOME"/build-tools/[0-9]* | grep -v -- - | sort -V | tail -1)
+BT=$(ls -d "$ANDROID_HOME"/build-tools/[0-9]* | grep -E '/[0-9.]+$' | sort -V | tail -1)
 JAR=$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | grep -E 'android-[0-9]+/' | sort -V | tail -1)
 T=$(mktemp -d); mkdir "$T/cls"
 "$BT/aapt2" compile --dir res -o "$T/res.zip"
