@@ -6,6 +6,6 @@ A web page installs the deck system over USB, then sends games to the deck one a
 
 Live at sudosilo.github.io/2026-12-17-orange-dickdeck/
 
-Latest change. 2026-12-19, v2026.12.19b. Dick Deck OS v9 can sell games. Key Ring, a new app for the big slot, takes a Gumroad license key from the site over USB, joins Wi-Fi, checks the key with Gumroad and saves it on the deck. A key unlocks one deck, and refunded keys are turned away. A game tagged as paid with deck_paid.h only starts from the menu on a deck holding its license, and shows Locked game otherwise. The site has a new Unlock a game card.
+Latest change. 2026-12-19, v2026.12.19c. Added Apartment Complex Micro, a small version of the Apartment Complex Simulator browser game. Thirty blocks, five building sizes, five kinds of parking, cars that drive in and park, and a city that saves on the deck.
 
 See CHANGELOG.md for the full history.
