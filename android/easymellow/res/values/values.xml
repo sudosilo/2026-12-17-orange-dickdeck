@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources><string name="app_name">Easy Mellow</string>
+<style name="Mellow" parent="android:Theme.Material.Light.NoActionBar"><item name="android:windowBackground">#FFFAEE</item><item name="android:statusBarColor">#FFFAEE</item><item name="android:navigationBarColor">#FFFAEE</item><item name="android:windowLightStatusBar">true</item></style></resources>
