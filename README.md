@@ -6,6 +6,6 @@ A web page installs the deck system over USB, then sends games to the deck one a
 
 Live at sudosilo.github.io/2026-12-17-orange-dickdeck/
 
-Latest change. 2026-12-19, v2026.12.19c. Added Apartment Complex Micro, a small version of the Apartment Complex Simulator browser game. Thirty blocks, five building sizes, five kinds of parking, cars that drive in and park, and a city that saves on the deck.
+Latest change. 2026-12-20, v2026.12.20. Added Easy Mellow, a pad controller for the deck. Four corner pads and four pages make sixteen pads. The deck sends taps over the USB cable and a new Android app plays the loops, keeps the beat and lights the pads. The app is on the site.
 
 See CHANGELOG.md for the full history.
