@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Easy Mellow simulator</title>
+<meta name="claude:search" content="A simulator of Easy Mellow, a sixteen pad loop controller for a tiny 1.47 inch touchscreen deck, with its phone app beside it. Tap the four colored corners to start loops on the next bar, swipe for intro, verse, chorus and breakdown. Like a pocket Simon toy crossed with a drum pad sampler.">
+<style>
+/* GREEN PHONE EDIT: Easy Mellow simulator v1. Same pad logic, colors and loops as the deck game and phone app. */
+:root{color-scheme:light;--bg:#fffaee;--ink:#2c223c;--soft:#786c82}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;overflow-x:clip}
+main{max-width:980px;margin:0 auto;padding:16px 16px 140px;display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
+h1{font-size:30px;line-height:1.05;margin:0 0 4px}h2{font-size:17px;margin:0 0 8px}
+button{font:inherit;color:var(--ink);cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid #1557c0;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<style>
+.deck{justify-self:center;background:#e7e1d4;border:3px solid var(--ink);border-radius:26px;padding:18px 16px 14px;width:min(100%,390px);display:grid;gap:12px}
+#scr{width:100%;aspect-ratio:172/320;border:3px solid var(--ink);border-radius:10px;touch-action:none;display:block;background:#fffaee;cursor:pointer}
+.hw{display:flex;justify-content:space-between;gap:10px}.hw button{flex:1;min-height:44px;border:2px solid var(--ink);border-radius:22px;background:#fff;font-weight:700;font-size:14px}
+.hw button:active{background:#d8d0bf}.cap{text-align:center;font-size:13px;color:var(--soft);margin:0}
+</style>
+<section class="deck" aria-label="Deck simulator">
+<canvas id="scr" width="344" height="640" aria-label="Deck screen. Tap corners to start and stop loops, swipe sideways for the next page."></canvas>
+<div class="hw"><button id="boot">BOOT</button><button id="reset">RESET</button></div>
+<p class="cap" id="cap">Loading the loops</p>
+</section>
+<style>
+.app p{margin:0 0 10px;color:var(--soft)}
+#bar{height:14px;border-radius:7px;background:#ece4d2;overflow:hidden;margin:6px 0 10px}#bar i{display:block;height:100%;width:0;background:#ff7a5c}
+.row{font-weight:700;font-size:14px;margin:8px 0 3px}.g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.g button{min-height:64px;border:3px solid transparent;border-radius:16px;font-size:14px}
+#stop{width:100%;min-height:52px;margin-top:12px;border:2px solid var(--ink);border-radius:16px;background:#fff}
+small{display:block;font-size:13px;color:var(--soft);margin-top:12px}
+</style>
+<section class="app" aria-label="Phone app">
+<h1>Easy Mellow</h1><p>Phone app, simulated. It plays the loops, the deck sends the taps.</p>
+<div id="bar"><i></i></div><div id="pads"></div><button id="stop">Stop everything</button>
+<small>Printer, scanner, typewriter and phone sounds are CC0, from Freesound. Modem sounds by ToneDeff BBS, CC BY 4.0, changed. github.com/tonedeffbbs/modem-handshakes</small>
+</section>
+</main>
+<script>
+{
+const PAGE=["Intro","Verse","Chorus","Breakdown"],PART=["Drums","Bass","Hook","Weird"];
+const FULL=["#ff7a5c","#ffbe28","#28b0a0","#9670dc"],PALE=["#ffd6ca","#ffecb8","#bee8e2","#e0d4f6"],INK="#2c223c",SOFT="#786c82",BG="#fffaee";
+const $=id=>document.getElementById(id);
+/* sound: same rules as Mixer.java. One loop per part, every change lands on the bar line. */
+let ac=null,bufs=[],L=0,BAR=0,start=0,last=-1,ready=false;
+const KEEP=-2,NONE=-1,cur=[NONE,NONE,NONE,NONE],next=[KEEP,KEEP,KEEP,KEEP],voice=[null,null,null,null];
+let out;
+async function load(){
+  try{const raw=await Promise.all(Array.from({length:16},(_,i)=>fetch(`mellow-loops/${PAGE[i>>2].toLowerCase()}-${PART[i&3].toLowerCase()}.wav`).then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()})));
+  raw.forEach((b,i)=>bufs[i]=b);ready=true;$("cap").textContent="Tap the screen to start";}catch(e){$("cap").textContent="The loops did not load. Reload the page.";console.error(e)}
+}
+async function audio(){
+  if(!ac){ac=new AudioContext();out=ac.createDynamicsCompressor();out.threshold.value=-4;out.ratio.value=12;out.connect(ac.destination);
+    bufs=await Promise.all(bufs.map(b=>b instanceof ArrayBuffer?ac.decodeAudioData(b):b));L=bufs[0].duration;BAR=L/2;}
+  if(ac.state!=="running")ac.resume();
+}
+const quiet=()=>cur.every(c=>c===NONE)&&next.every(n=>n<0);
+function press(p){
+  if(!ready)return;audio().then(()=>{
+    const part=p&3,q=quiet(),want=next[part]===KEEP?cur[part]:next[part],to=want===p?NONE:p;
+    next[part]=to===cur[part]?KEEP:to;
+    if(q&&next[part]!==KEEP){start=ac.currentTime+.05;last=-1;}
+    tick();});
+}
+function stopAll(){for(let p=0;p<4;p++)next[p]=cur[p]===NONE?KEEP:NONE;}
+function line(){let t=ac.currentTime,k=Math.max(0,Math.ceil((t-start)/BAR-1e-6)),at=start+k*BAR;if(at<=last+1e-4)at+=BAR;return at;}
+function tick(){
+  if(!ac||next.every(n=>n===KEEP))return;const at=line();if(at-ac.currentTime>.12)return;
+  const off=((at-start)%L+L)%L;last=at;
+  for(let p=0;p<4;p++){if(next[p]===KEEP)continue;
+    const v=voice[p];if(v){v.g.gain.setValueAtTime(1,at);v.g.gain.linearRampToValueAtTime(0,at+.006);v.s.stop(at+.01);voice[p]=null;}
+    if(next[p]>=0){const s=ac.createBufferSource(),g=ac.createGain();s.buffer=bufs[next[p]];s.loop=true;g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(1,at+.006);s.connect(g);g.connect(out);s.start(at,off);voice[p]={s,g};}
+    cur[p]=next[p];next[p]=KEEP;}
+}
+setInterval(tick,25);
+function state(){const s=new Array(16).fill(0);for(let p=0;p<4;p++){if(cur[p]>=0)s[cur[p]]=next[p]===KEEP?2:3;if(next[p]>=0)s[next[p]]=1;}return s;}
+
+/* the deck screen: a port of mellow_screen.h */
+const M={title:true,down:false,swiped:false,page:0,x0:0,y0:0,lx:0,ly:0,hit:-1,hitAt:0};
+const PW=82,PH=136,px=i=>i&1?88:2,py=i=>i&2?164:2;
+const padAt=(x,y)=>{for(let i=0;i<4;i++)if(x>=px(i)-2&&x<px(i)+PW+2&&y>=py(i)-2&&y<py(i)+PH)return i;return -1};
+function touch(d,x,y,now){
+  let o=-1;
+  if(d){if(!M.down){M.x0=x;M.y0=y;M.swiped=false;}M.lx=x;M.ly=y;
+    if(!M.title&&!M.swiped&&Math.abs(x-M.x0)>40&&Math.abs(x-M.x0)>Math.abs(y-M.y0)){M.page=(M.page+(x<M.x0?1:3))&3;M.swiped=true;}}
+  else if(M.down&&!M.swiped){
+    if(M.title){if(M.y0>270)$("cap").textContent="MENU goes back to the Dick Deck menu on the real deck.";else{M.title=false;$("cap").textContent="Tap a corner, swipe sideways for the next four";}}
+    else{const p=padAt(M.x0,M.y0);
+      if(p>=0&&Math.abs(M.lx-M.x0)<25&&Math.abs(M.ly-M.y0)<25){o=M.page*4+p;M.hit=p;M.hitAt=now;}
+      else if(p<0&&M.y0>136&&M.y0<164)M.page=(M.page+1)&3;}}
+  M.down=d;return o;
+}
+const c=$("scr"),g=c.getContext("2d");
+function rr(x,y,w,h,r,fill,stroke){g.beginPath();g.roundRect(x,y,w,h,r);if(fill){g.fillStyle=fill;g.fill();}if(stroke){g.strokeStyle=stroke;g.lineWidth=1;g.stroke();}}
+function txt(cx,y,s,col,t){g.fillStyle=col;g.font=`bold ${8*s}px ui-monospace,Menlo,monospace`;g.textAlign="center";g.textBaseline="top";g.fillText(t,cx,y);}
+function draw(now){
+  g.setTransform(c.width/172,0,0,c.height/320,0,0);g.fillStyle=BG;g.fillRect(0,0,172,320);
+  if(M.title){const k=Math.floor(now/450)&3,ord=[0,1,3,2];
+    for(let i=0;i<4;i++)rr(i&1?89:31,i&2?96:38,52,52,14,k===ord[i]?FULL[i]:PALE[i]);
+    txt(86,168,3,INK,"EASY");txt(86,196,3,INK,"MELLOW");txt(86,238,1,SOFT,"PHONE IS READY");txt(86,252,1,SOFT,"TAP TO PLAY");
+    rr(51.5,280.5,70,28,8,null,INK);txt(86,290,1,INK,"MENU");return;}
+  const st=state();
+  for(let i=0;i<4;i++){const s=st[M.page*4+i],x=px(i),y=py(i),fl=M.hit===i&&now-M.hitAt<120,lit=s===2||((s===1||s===3)&&Math.floor(now/170)%2)||fl;
+    rr(x,y,PW,PH,18,lit?FULL[i]:PALE[i]);if(s){g.lineWidth=2;g.strokeStyle=INK;g.beginPath();g.roundRect(x+1,y+1,PW-2,PH-2,17);g.stroke();}
+    txt(x+PW/2,y+PH/2-8,2,INK,PART[i].toUpperCase());txt(x+PW/2,y+PH/2+14,1,INK,["","NEXT BAR","PLAYING","STOPPING"][s]);}
+  txt(86,144,1,INK,PAGE[M.page].toUpperCase());
+  for(let i=0;i<4;i++){let on=0;for(let k=0;k<4;k++)if(st[i*4+k]>=2)on=1;const cx=56+i*20;g.beginPath();
+    if(i===M.page){g.arc(cx,310,5,0,7);g.fillStyle=INK;g.fill();}else if(on){g.arc(cx,310,4,0,7);g.fillStyle=FULL[0];g.fill();}else{g.arc(cx,310,4,0,7);g.strokeStyle=SOFT;g.lineWidth=1;g.stroke();}}
+}
+const at=e=>{const r=c.getBoundingClientRect();return[(e.clientX-r.left)*172/r.width,(e.clientY-r.top)*320/r.height]};
+c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);audio();const[x,y]=at(e);touch(true,x,y,performance.now())};
+c.onpointermove=e=>{if(!M.down)return;const[x,y]=at(e);touch(true,x,y,performance.now())};
+c.onpointerup=e=>{const[x,y]=at(e);const p=touch(false,x,y,performance.now());if(p>=0)press(p)};
+c.onpointercancel=()=>{M.down=false};
+c.onkeydown=e=>{if(e.key==="ArrowRight")M.page=(M.page+1)&3;if(e.key==="ArrowLeft")M.page=(M.page+3)&3;};c.tabIndex=0;
+$("reset").onclick=()=>{M.title=true;M.page=0;$("cap").textContent="RESET shows the title. The phone keeps playing.";};
+let held=0;$("boot").onpointerdown=()=>{held=setTimeout(()=>{M.title=true;$("cap").textContent="Held BOOT for three seconds: back to the menu.";},3000)};
+$("boot").onpointerup=$("boot").onpointerleave=()=>clearTimeout(held);
+
+/* phone pads */
+const pads=[];
+PAGE.forEach((pg,r)=>{const h=document.createElement("div");h.className="row";h.textContent=pg;const row=document.createElement("div");row.className="g";
+  PART.forEach((pt,k)=>{const b=document.createElement("button"),i=r*4+k;b.textContent=pt;b.setAttribute("aria-label",pg+" "+pt);b.onclick=()=>press(i);pads[i]=b;row.append(b)});
+  $("pads").append(h,row)});
+$("stop").onclick=()=>{if(ac)stopAll()};
+let shown=[];
+(function frame(now){draw(now);const st=state(),bl=Math.floor(now/170)%2===0;
+  for(let i=0;i<16;i++){const v=st[i]===1||st[i]===3?(bl?4:5):st[i];if(v!==shown[i]){shown[i]=v;const b=pads[i];b.style.background=v===2||v===4?FULL[i&3]:PALE[i&3];b.style.borderColor=v?INK:"transparent";b.setAttribute("aria-pressed",v===2)}}
+  const on=cur.some(x=>x>=0);$("bar").firstChild.style.width=on&&ac?(((ac.currentTime-start)%L+L)%L/L*100)+"%":"0";
+  requestAnimationFrame(frame)})(0);
+window.EM={M,state,get t(){return ac?ac.currentTime-start:0},get last(){return last-start}}; // for testing
+load();
+}
+</script></body></html>

@@ -281,6 +281,7 @@ jobs:
           cp build-key/keyring.ino.bin site/games/keyring.bin
           cp build-mellow/easymellow.ino.bin site/games/easymellow.bin
           cp 2026-12-20-green-easy-mellow-v1.apk site/
+          mkdir -p site/mellow-loops && cp android/easymellow/assets/*.wav site/mellow-loops/
           cp web/* site/
           ls -la site
 
