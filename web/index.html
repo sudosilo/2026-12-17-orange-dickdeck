@@ -148,7 +148,9 @@
     { name: "Road Sense", letter: "R", color: "#2f7de1", url: "games/roadsense.bin", blurb: "Clamp the deck to the steering wheel. It sorts road shake into smooth, dips, rough, coarse and bad road, spots the engine and counts hits. TRIP scores a drive." },
     { name: "Air Hunt", letter: "A", color: "#1b5fbf", url: "games/airhunt.bin", blurb: "A radio scavenger hunt over Wi-Fi, Bluetooth and Zigbee. Words hide in network and device names, fill the gaps on the hunt card, collect brands, makers and Zigbee and Thread networks. Goes in the big slot." },
     { name: "Key Ring", letter: "K", color: "#1e6fe8", url: "games/keyring.bin", blurb: "Unlocks the games you buy. Open it on the deck, then use Unlock a game below. Goes in the big slot." },
-    { name: "Room Glow", letter: "G", color: "#1e6bff", url: "games/roomglow.bin", blurb: "A color memory game played on Zigbee color bulbs in the room. Pair bulbs straight to the deck, watch the room, repeat the colors on four giant pads. ROOM ONLY scores double. Goes in the big slot." }
+    { name: "Room Glow", letter: "G", color: "#1e6bff", url: "games/roomglow.bin", blurb: "A color memory game played on Zigbee color bulbs in the room. Pair bulbs straight to the deck, watch the room, repeat the colors on four giant pads. ROOM ONLY scores double. Goes in the big slot." },
+    // GREEN PHONE EDIT: the video is picked here, packed in this browser and goes to the deck inside the player
+    { name: "Bad Apple", letter: "B", color: "#d8282f", url: "games/badapple.bin", video: true, blurb: "The black and white shadow video, held sideways. No speaker, so it plays silent. Pick the video file from this phone or computer first. Goes in the big slot." }
   ];
 
   // Writes files to the deck over USB with esptool-js, then restarts it.
@@ -279,6 +281,40 @@
     }
   };
 
+  // GREEN PHONE EDIT: picks a video file and packs it into the player, ready for SEND TO DECK
+  function videoPicker(g, row) {
+    const box = document.createElement("div");
+    box.innerHTML = '<div class="row"><button type="button">PICK VIDEO</button></div><input type="file" accept="video/*,.webm,.mp4,.mkv" style="display:none"><div class="bar"><i></i></div><div class="log"></div>';
+    row.querySelector(".info").append(box);
+    const btn = box.querySelector("button"), file = box.querySelector("input"), bar = box.querySelector(".bar"), log = box.querySelector(".log"), pick = row.querySelector(".pick");
+    const show = (t, p) => { log.textContent = t; bar.style.display = p == null ? "none" : "block"; bar.firstElementChild.style.width = Math.round((p || 0) * 100) + "%"; };
+    // the row is a label, so a tap in here must not flip the checkbox
+    box.onclick = (e) => { if (e.target !== file) e.preventDefault(); };
+    btn.onclick = () => file.click();
+    file.onchange = async () => {
+      const f = file.files[0];
+      file.value = "";
+      if (!f || busy) return;
+      busy = true;
+      lockButtons(true);
+      g.ready = null;
+      try {
+        const dv = await import("./deck-video.js");
+        const player = await getBin(g.url);
+        const v = await dv.readVideo(f, (p) => show("Reading the video, " + Math.round(p * 100) + "%. Keep this page open.", p));
+        const clip = await dv.makeClip(v, dv.room(player).cap, (p) => show("Packing it, " + Math.round(p * 100) + "%.", p));
+        g.ready = await dv.insert(player, clip);
+        pick.checked = true;
+        show("Ready. Press SEND TO DECK.", null);
+      } catch (e) {
+        show("Video stopped: " + (e && e.message ? e.message : e) + ".", null);
+      } finally {
+        busy = false;
+        lockButtons(false);
+      }
+    };
+  }
+
   GAMES.forEach((g, gi) => {
     const row = document.createElement("label");
     row.className = "game";
@@ -288,6 +324,7 @@
     row.querySelector(".icon").style.background = g.color;
     row.querySelector(".nm").textContent = g.name;
     row.querySelector(".info .soft").textContent = g.blurb;
+    if (g.video) videoPicker(g, row);
     $("games").append(row);
   });
 
@@ -301,7 +338,8 @@
       const imgs = [];
       for (const g of picked) {
         show("Getting " + g.name + ".", null);
-        const data = await getBin(g.url);
+        if (g.video && !g.ready) throw new Error("press PICK VIDEO under " + g.name + " first");
+        const data = g.ready || await getBin(g.url);
         if (data[0] !== 0xE9) throw new Error(g.name + " download is not a game image");
         if (data.length > BIGGEST) throw new Error(g.name + " is bigger than the big slot");
         imgs.push({ g, data });

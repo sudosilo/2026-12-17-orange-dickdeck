@@ -240,6 +240,15 @@ jobs:
             games/keyring
           ls -la build-key
 
+      - name: Compile Bad Apple for the big slot
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=1572864 \
+            --output-dir build-apple \
+            games/badapple
+          test "$(stat -c %s build-apple/badapple.ino.bin)" -le 1572864
+
       - name: Check the partition table has the menu and game slots
         run: |
           GEN=$(find ~/.arduino15 -name gen_esp32part.py | head -1)
@@ -279,6 +288,7 @@ jobs:
           cp build-air/airhunt.ino.bin site/games/airhunt.bin
           cp build-glow/roomglow.ino.bin site/games/roomglow.bin
           cp build-key/keyring.ino.bin site/games/keyring.bin
+          cp build-apple/badapple.ino.bin site/games/badapple.bin
           cp build-mellow/easymellow.ino.bin site/games/easymellow.bin
           cp 2026-12-20-green-easy-mellow-v1.apk site/
           mkdir -p site/mellow-loops && cp android/easymellow/assets/*.wav site/mellow-loops/
