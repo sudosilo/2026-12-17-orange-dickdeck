@@ -1,0 +1,39 @@
+name: badapple-test
+on:
+  push:
+    branches: [bad-apple]
+permissions: {}
+jobs:
+  deck:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2
+      - run: |
+          URL=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index --additional-urls $URL
+          arduino-cli core install esp32:esp32@4.0.0 --additional-urls $URL
+          arduino-cli lib install "GFX Library for Arduino@1.7.0"
+          arduino-cli compile --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M --build-property upload.maximum_size=1572864 --output-dir b games/badapple
+          ls -la b
+      - name: Pack a clip into it and let the board maker's tool check the result
+        run: |
+          cp web/deck-video.js dv.mjs
+          cat > t.mjs <<'J'
+          import fs from "fs"; import { pack, insert, room } from "./dv.mjs";
+          const p = new Uint8Array(fs.readFileSync("b/badapple.ino.bin")), a = new Uint8Array(229 * 172);
+          const r = room(p); console.log("ROOM", r.at, r.cap, "IMAGE", p.length);
+          const c = await pack((f) => { for (let i = 0; i < a.length; i++) a[i] = ((i % 229) + f) % 50 < 25; return a; }, 229, 172, 200, 15, r.cap);
+          const o = await insert(p, c); console.log("CLIP", c.length); fs.writeFileSync("out.bin", o);
+          J
+          node t.mjs
+          pip install -q esptool
+          for f in b/badapple.ino.bin out.bin; do python3 -m esptool --chip esp32c6 image_info $f || python3 -m esptool --chip esp32c6 image-info $f; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: player
+          path: b/badapple.ino.bin
