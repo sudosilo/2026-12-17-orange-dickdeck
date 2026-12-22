@@ -295,6 +295,17 @@ jobs:
           cp web/* site/
           ls -la site
 
+      # ORANGE PHONE EDIT: the emulator runs the same menu and games, so it is rebuilt with every push
+      - name: Build the emulator from the same source
+        run: |
+          pip install --break-system-packages ziglang==0.13.0
+          npm install --prefix /tmp/wasm binaryen@132.0.0
+          git clone --depth 1 https://github.com/sudosilo/ascend /tmp/ascend
+          WASM_OPT=/tmp/wasm/node_modules/.bin/wasm-opt python3 emulator/build.py \
+            "$(dirname "$(find ~/Arduino/libraries -name Arduino_GFX_Library.h | head -1)")" site/emulator \
+            --ascend /tmp/ascend --bins site/games
+          ls -la site/emulator
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

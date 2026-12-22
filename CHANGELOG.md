@@ -1,3 +1,5 @@
+2026-12-22, v2026.12.22. Added the Dick Deck emulator, a page on the site that runs the real menu and every game in a browser with no deck needed. It is compiled from the same source as the deck on every push, so new games on the site show up in it by themselves. Touch, tilt, BOOT, RESET, the memory card and saved scores all work.
+
 2026-12-21, v2026.12.21. Added Bad Apple, a video player for the deck that plays a clip packed in by the site, silent because the deck has no speaker. The site has a new video picker. Added an Easy Mellow simulator on the site.
 
 2026-12-20, v2026.12.20. Added Easy Mellow, a pad controller for the deck. Four corner pads and four pages make sixteen pads. The deck sends taps over the USB cable and a new Android app plays the loops, keeps the beat and lights the pads. The app is on the site.

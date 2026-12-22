@@ -6,6 +6,6 @@ A web page installs the deck system over USB, then sends games to the deck one a
 
 Live at sudosilo.github.io/2026-12-17-orange-dickdeck/
 
-Latest change. 2026-12-21, v2026.12.21. Added Bad Apple, a video player for the deck that plays a clip packed in by the site, silent because the deck has no speaker. The site has a new video picker. Added an Easy Mellow simulator on the site.
+Latest change. 2026-12-22, v2026.12.22. Added the Dick Deck emulator, a page on the site that runs the real menu and every game in a browser with no deck needed. It is compiled from the same source as the deck on every push, so new games on the site show up in it by themselves. Touch, tilt, BOOT, RESET, the memory card and saved scores all work.
 
 See CHANGELOG.md for the full history.

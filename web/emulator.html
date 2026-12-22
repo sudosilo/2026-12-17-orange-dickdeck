@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<!-- ORANGE PHONE EDIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="only light">
+<title>Dick Deck emulator</title>
+<style>
+  :root { color-scheme: only light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff8f0; color: #1e1e28; font: 16px/1.4 system-ui, sans-serif; text-align: center; }
+  main { max-width: 560px; margin: 0 auto; padding: 12px 12px 160px; }
+  #stage { display: flex; align-items: center; justify-content: center; border-radius: 20px; padding: 10px 0; transition: background 0.15s; }
+  #box { position: relative; width: var(--w); height: var(--h); }
+  #shell { position: absolute; left: 50%; top: 50%; width: calc(var(--s) * 172px + 24px); height: calc(var(--s) * 320px + 24px); transform: translate(-50%, -50%); background: #ffaa3c; border: 3px solid #e84828; border-radius: 26px; padding: 9px; }
+  #shell.side { transform: translate(-50%, -50%) rotate(-90deg); }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; border-radius: 16px; background: #fff; touch-action: none; cursor: pointer; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
+  button { font: inherit; min-height: 48px; padding: 8px 14px; border-radius: 12px; border: 2px solid #e84828; background: #fff; color: #1e1e28; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  button.on { background: #ffd9a8; }
+  #pad { position: relative; width: 116px; height: 116px; flex: none; border-radius: 50%; border: 2px solid #e84828; background: #fff; touch-action: none; cursor: grab; }
+  #dot { position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; margin: -21px; border-radius: 50%; background: #ffaa3c; border: 2px solid #e84828; pointer-events: none; }
+  #low { display: flex; gap: 16px; align-items: center; justify-content: center; margin-top: 12px; }
+  #low .col { display: flex; flex-direction: column; gap: 8px; }
+  #msg { min-height: 22px; margin: 8px 0 0; color: #786e6e; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <div id="stage"><div id="box"><div id="shell"><canvas id="c" width="172" height="320" aria-label="Dick Deck screen"></canvas></div></div></div>
+  <p id="msg" role="status"></p>
+  <div id="low">
+    <div id="pad" role="application" aria-label="Tilt the deck"><div id="dot"></div></div>
+    <div class="col">
+      <button id="motion">Tilt with my phone</button>
+      <button id="side">Turn it sideways</button>
+    </div>
+  </div>
+  <div class="row">
+    <button id="boot">BOOT</button>
+    <button id="reset">RESET</button>
+    <button id="card">Pull the card out</button>
+    <button id="video" hidden>PICK VIDEO</button>
+  </div>
+  <input id="file" type="file" accept="video/*,.webm,.mp4,.mkv" hidden>
+</main>
+<script type="module">
+  import { Deck, Mellow } from "./emulator.js";
+  const $ = (id) => document.getElementById(id);
+  const cv = $("c"), ctx = cv.getContext("2d"), img = ctx.createImageData(172, 320), px = new Uint32Array(img.data.buffer);
+  const say = (t) => { $("msg").textContent = t; };
+  const COLOR = new Uint32Array(65536);
+  for (let p = 0; p < 65536; p++) COLOR[p] = (255 << 24 | Math.round((p & 31) * 255 / 31) << 16 | Math.round((p >> 5 & 63) * 255 / 63) << 8 | Math.round((p >> 11) * 255 / 31)) >>> 0;
+  let side = false, mellow = null, heardAt = 0;
+
+  function fit() {
+    const w = Math.min(document.documentElement.clientWidth, 560) - 24, h = innerHeight;
+    const s = side ? Math.min((w - 24) / 320, (h - 330) / 172, 1.7) : Math.min((w - 24) / 172, (h - 300) / 320, 1.8);
+    const k = Math.max(side ? 0.8 : 0.9, s), long = k * 320 + 24, short = k * 172 + 24, st = $("box").style;
+    $("shell").style.setProperty("--s", k);
+    st.setProperty("--w", (side ? long : short) + "px"); st.setProperty("--h", (side ? short : long) + "px");
+    $("shell").classList.toggle("side", side);
+    $("side").textContent = side ? "Stand it up" : "Turn it sideways";
+  }
+  addEventListener("resize", fit);
+  $("side").onclick = () => { side = !side; fit(); };
+
+  function started(g) {
+    side = !!(g && g.side); fit();
+    $("stage").style.background = "";
+    $("video").hidden = !(g && g.id === "badapple");
+    if (mellow) { mellow.close(); mellow = null; }
+    if (g && g.id === "easymellow") mellow = new Mellow();
+    say(!g ? "" : g.id === "badapple" && !deck.clip ? "Bad Apple needs a video. Press PICK VIDEO."
+      : g.id === "airhunt" ? "The radios here hear a made up neighborhood." : g.id === "roomglow" ? "Press ADD LIGHTS, then PAIR, and three pretend bulbs join. This page is the room."
+      : g.id === "keyring" ? "There is no Wi-Fi in here, so no keys can be checked." : g.id === "roadsense" ? "Road Sense needs Tilt with my phone turned on." : "");
+  }
+  const games = await (await fetch("emulator/games.json", { cache: "no-cache" })).json();
+  const deck = window.deck = new Deck("emulator/", games, {
+    start: started,
+    bulbs(n, color) { if (n && color) $("stage").style.background = color; },
+    serial(s) { const m = /^EM1 P (\d+)/.exec(s); if (m && mellow) mellow.press(+m[1]); }
+  });
+  fit();
+  await deck.reset();
+
+  // ---------- screen ----------
+  let last = performance.now(), fault = "";
+  function draw(now) {
+    requestAnimationFrame(draw);
+    const ms = Math.min(100, now - last);
+    last = now;
+    deck.step(ms);
+    if (mellow && deck.ex && now - heardAt > 100) { heardAt = now; deck.send("EM1 S " + mellow.state()); }
+    if (deck.fresh) { deck.fresh = false; const f = deck.frame; for (let i = 0; i < px.length; i++) px[i] = COLOR[f[i]]; ctx.putImageData(img, 0, 0); }
+    cv.style.filter = deck.light >= 255 ? "" : `brightness(${0.35 + 0.65 * deck.light / 255})`;
+    if (deck.fault !== fault) { fault = deck.fault; if (fault) say(fault); }
+  }
+  requestAnimationFrame(draw);
+
+  // ---------- fingers ----------
+  const fingers = new Map();
+  function spot(e) {
+    const r = cv.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height;
+    const x = side ? 1 - v : u, y = side ? u : v;
+    return { x: Math.max(0, Math.min(171, Math.floor(x * 172))), y: Math.max(0, Math.min(319, Math.floor(y * 320))) };
+  }
+  const tell = () => deck.touch([...fingers.values()]);
+  cv.onpointerdown = (e) => { e.preventDefault(); if (e.button) return; cv.setPointerCapture(e.pointerId); fingers.set(e.pointerId, spot(e)); tell(); if (mellow) mellow.open(); };
+  cv.onpointermove = (e) => { if (fingers.has(e.pointerId)) { fingers.set(e.pointerId, spot(e)); tell(); } };
+  cv.onpointerup = cv.onpointercancel = (e) => { if (fingers.delete(e.pointerId)) tell(); };
+  cv.oncontextmenu = (e) => e.preventDefault();
+
+  // ---------- tilt: right and down are how the deck leans as it is drawn on this page ----------
+  let phone = false;
+  function lean(right, down, z) {
+    const gx = side ? -down : right, gy = side ? right : down;
+    deck.g = [gx, gy, z === undefined ? Math.sqrt(Math.max(0, 1 - gx * gx - gy * gy)) : z];
+  }
+  const pad = $("pad"), dot = $("dot");
+  function stick(e) {
+    const r = pad.getBoundingClientRect();
+    let a = (e.clientX - r.left) / r.width * 2 - 1, b = (e.clientY - r.top) / r.height * 2 - 1;
+    const l = Math.hypot(a, b); if (l > 1) { a /= l; b /= l; }
+    show(a, b);
+  }
+  function show(a, b) { dot.style.transform = `translate(${a * 37}px, ${b * 37}px)`; lean(a * 0.55, b * 0.55); }
+  pad.onpointerdown = (e) => { e.preventDefault(); if (phone) $("motion").click(); pad.setPointerCapture(e.pointerId); stick(e); };
+  pad.onpointermove = (e) => { if (pad.hasPointerCapture(e.pointerId)) stick(e); };
+  pad.onpointerup = pad.onpointercancel = () => show(0, 0);
+  const keys = new Set(), ARROWS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+  const key = (e) => { if (!ARROWS.includes(e.key)) return; e.preventDefault(); e.type === "keydown" ? keys.add(e.key) : keys.delete(e.key); show((keys.has("ArrowRight") - keys.has("ArrowLeft")) * 0.7, (keys.has("ArrowDown") - keys.has("ArrowUp")) * 0.7); };
+  addEventListener("keydown", key); addEventListener("keyup", key);
+
+  let felt = false;
+  function moved(e) {
+    const a = e.accelerationIncludingGravity;
+    if (!a || a.x === null) return;
+    felt = true;
+    // which way down is, in the phone's own directions, then turned to match how the page is showing
+    const x = -a.x / 9.81, y = a.y / 9.81, z = a.z / 9.81, turn = (screen.orientation && screen.orientation.angle) || 0;
+    const [r, d] = turn === 90 ? [y, -x] : turn === 270 ? [-y, x] : turn === 180 ? [-x, -y] : [x, y];
+    lean(r, d, z);
+    dot.style.transform = `translate(${Math.max(-1, Math.min(1, r)) * 37}px, ${Math.max(-1, Math.min(1, d)) * 37}px)`;
+  }
+  $("motion").onclick = async () => {
+    if (phone) { phone = false; removeEventListener("devicemotion", moved); show(0, 0); }
+    else {
+      if (typeof DeviceMotionEvent !== "undefined" && DeviceMotionEvent.requestPermission) { try { if (await DeviceMotionEvent.requestPermission() !== "granted") return; } catch (e) { return; } }
+      phone = true; felt = false; addEventListener("devicemotion", moved);
+      setTimeout(() => { if (phone && !felt) { $("motion").click(); say("No motion sensor here. Drag the round pad to tilt."); } }, 1500);
+    }
+    $("motion").classList.toggle("on", phone); $("motion").textContent = phone ? "Phone tilt is on" : "Tilt with my phone";
+  };
+
+  // ---------- buttons ----------
+  const boot = $("boot");
+  boot.onpointerdown = (e) => { boot.setPointerCapture(e.pointerId); deck.bootPin = true; boot.classList.add("on"); if (deck.game) say("Hold BOOT for three seconds to go back to the menu."); };
+  boot.onpointerup = boot.onpointercancel = () => { deck.bootPin = false; boot.classList.remove("on"); };
+  boot.oncontextmenu = (e) => e.preventDefault();
+  $("reset").onclick = () => deck.reset();
+  $("card").onclick = () => { deck.card.in = !deck.card.in; $("card").textContent = deck.card.in ? "Pull the card out" : "Put the card in"; };
+  addEventListener("pagehide", () => deck.flash.now());
+
+  // ---------- Bad Apple's video ----------
+  $("video").onclick = () => $("file").click();
+  $("file").onchange = async () => {
+    const f = $("file").files[0];
+    $("file").value = "";
+    if (!f) return;
+    $("video").disabled = true;
+    try {
+      const dv = await import("./deck-video.js");
+      const v = await dv.readVideo(f, (p) => say("Reading the video, " + Math.round(p * 100) + "%. Keep this page open."));
+      deck.clip = await dv.makeClip(v, 1200000, (p) => say("Packing it, " + Math.round(p * 100) + "%."));
+      const slot = [...Array(12).keys()].find((i) => (deck.slotGame(i) || {}).id === "badapple");
+      if (slot !== undefined) deck.boot = slot;
+      await deck.reset();
+      say("Ready. Tap PLAY.");
+    } catch (e) { say("Video stopped: " + (e && e.message ? e.message : e) + "."); }
+    finally { $("video").disabled = false; }
+  };
+</script>
+</body>
+</html>
