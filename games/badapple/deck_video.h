@@ -3,6 +3,7 @@
 // Each pixel is guessed from its neighbors and from the frame before, and only the surprises cost space.
 // Clip layout: "DDVIDEO1", then little endian u32 stream bytes, u16 width, u16 height, u16 frames, u16 frames per second times 100, u32 spare, then the stream.
 #pragma once
+#pragma GCC optimize ("O2")   // speed over size, this runs for every pixel
 #include <stdint.h>
 #include <string.h>
 
@@ -48,7 +49,7 @@ struct DeckVideo {
     at++;
     for (int i = 0; i < 4; i++) code = code << 8 | (at < end ? *at++ : 0);
   }
-  inline int bit(uint16_t &p) {
+  inline int unbit(uint16_t &p) {
     uint32_t bound = (range >> 16) * p;
     int b;
     if (code < bound) { range = bound; p += (65536 - p) >> 5; b = 0; }
@@ -66,7 +67,7 @@ struct DeckVideo {
     for (int y = 0; y < h; y++) {
       uint8_t *c = cur + (y + 2) * S + 2;
       const uint8_t *o = old + (y + 2) * S + 2;
-      int changed = bit(same[y ? 1 + before : 0]);
+      int changed = unbit(same[y ? 1 + before : 0]);
       before = changed;
       rowNew[y] = changed;
       if (!changed) { memcpy(c, o, w); continue; }
@@ -74,7 +75,7 @@ struct DeckVideo {
         const uint8_t *n = c + x, *q = o + x;
         int k = n[-1] | n[-2] << 1 | n[-S - 1] << 2 | n[-S] << 3 | n[-S + 1] << 4 | n[-2 * S] << 5
               | q[0] << 6 | q[1] << 7 | q[-1] << 8 | q[S] << 9 | q[-S] << 10;
-        c[x] = bit(pix[k]);
+        c[x] = unbit(pix[k]);
       }
     }
     frame++;
