@@ -2,7 +2,10 @@
 //
 // Held sideways. The 128 by 64 game screen is drawn two times larger on the left
 // (256 by 128), the button column is on the right.
-// Playing: touch and drag anywhere on the game to fly (the plane moves the way you drag from
+// ORANGE PHONE EDIT: the deck's tilt flies the plane. However the deck is held when a mission starts counts as level.
+// With tilt on, FIRE or a finger anywhere on the picture shoots and ROLL dodges, so one thumb off to the side is enough.
+// The TILT button on the title switches between TILT, FLIPPED and DRAG.
+// DRAG is the touch way: drag anywhere on the game to fly (the plane moves the way you drag from
 // where your finger landed, and fires slowly while you fly). FIRE fires fast, ROLL dodges.
 // Title: tap the game to start, HARDER and EASIER pick the level, MENU goes back to the deck menu.
 // Other screens: tap anywhere to go on. Hold BOOT for three seconds to go back to the menu.
@@ -162,6 +165,70 @@ static void touchRead() {
   if (now - lastTouchMs > 120) tp[0].down = tp[1].down = false;
 }
 
+// ---------- IMU ----------
+static bool hasImu = false;
+static uint8_t imuAddr = 0x6B;
+static void imuWrite(uint8_t reg, uint8_t val) {
+  Wire.beginTransmission(imuAddr);
+  Wire.write(reg);
+  Wire.write(val);
+  Wire.endTransmission();
+}
+static uint8_t imuReadReg(uint8_t addr, uint8_t reg, bool &ok) {
+  ok = false;
+  Wire.beginTransmission(addr);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return 0;
+  if (Wire.requestFrom((uint16_t)addr, (size_t)1, true) != 1) return 0;
+  ok = true;
+  return Wire.read();
+}
+static void imuInit() {
+  bool ok;
+  for (uint8_t a : { (uint8_t)0x6B, (uint8_t)0x6A }) {
+    if (imuReadReg(a, 0x00, ok) == 0x05 && ok) { hasImu = true; imuAddr = a; break; }
+  }
+  if (!hasImu) return;
+  imuWrite(0x60, 0xB0);
+  delay(30);
+  imuWrite(0x02, 0x40);
+  imuWrite(0x03, 0x05);
+  imuWrite(0x08, 0x01);
+  delay(20);
+}
+static float accX = 0, accY = 0;
+static void imuRead() {
+  if (!hasImu) return;
+  Wire.beginTransmission(imuAddr);
+  Wire.write(0x35);
+  if (Wire.endTransmission(false) != 0) return;
+  if (Wire.requestFrom((uint16_t)imuAddr, (size_t)4, true) != 4) return;
+  uint8_t b[4];
+  for (int i = 0; i < 4; i++) b[i] = Wire.read();
+  float fx = (int16_t)(b[0] | (b[1] << 8)) / 16384.0f;
+  float fy = (int16_t)(b[2] | (b[3] << 8)) / 16384.0f;
+  accX += (fx - accX) * 0.35f;
+  accY += (fy - accY) * 0.35f;
+}
+
+// ---------- tilt flying ----------
+enum { FLY_TILT, FLY_FLIPPED, FLY_DRAG, NFLY };
+static uint8_t flyMode = FLY_TILT;
+static const char *const FLY_NAME[NFLY] = { "TILT", "FLIP", "DRAG" };
+static bool tilting() { return hasImu && flyMode != FLY_DRAG; }
+static float levelX = 0, levelY = 0, owedX = 0, owedY = 0;
+static void tiltLevel() { levelX = accX; levelY = accY; owedX = owedY = 0; }
+// a little lean presses the direction now and then, a big lean holds it down, so the speed follows the lean
+static int tiltStep(float t, float &owed) {
+  const float dead = 0.045f, full = 0.26f;
+  float a = fabsf(t);
+  if (a < dead) { owed = 0; return 0; }
+  owed += min(1.0f, 0.15f + 0.85f * (a - dead) / (full - dead));
+  if (owed < 1) return 0;
+  owed -= 1;
+  return t > 0 ? 1 : -1;
+}
+
 // ---------- deck menu link ----------
 static void toMenu() {
   cv->fillScreen(0xFFFF);
@@ -206,9 +273,10 @@ static int modeNow() {
 }
 
 struct Btn { int x, y, w, h; };
-static const Btn bHarder = { COL_X + 4, 8, 56, 46 };
-static const Btn bEasier = { COL_X + 4, 60, 56, 46 };
-static const Btn bMenuT = { COL_X + 4, 126, 56, 38 };
+static const Btn bHarder = { COL_X + 4, 3, 56, 38 };
+static const Btn bEasier = { COL_X + 4, 45, 56, 38 };
+static const Btn bFly = { COL_X + 4, 87, 56, 38 };
+static const Btn bMenuT = { COL_X + 4, 129, 56, 38 };
 static const Btn bFire = { COL_X + 4, 6, 56, 92 };
 static const Btn bRoll = { COL_X + 4, 104, 56, 62 };
 static const Btn bMenuO = { COL_X + 4, 126, 56, 38 };
@@ -236,15 +304,15 @@ static void drawUi(int mode) {
   cv->drawFastVLine(COL_X, 0, LH, C_LINE);
   char b[32];
   if (mode == MODE_TITLE) {
-    textAt("1943  THE BATTLE OF MIDWAY", GW / 2, 7, 1, C_INK);
+    textAt("1943 THE BATTLE OF MIDWAY  BY FILMOTE", GW / 2, 7, 1, C_INK);
     snprintf(b, sizeof(b), "TAP TO FLY    BEST %lu", (unsigned long)deckScores.best());
     textAt(b, GW / 2, GY + GH + 7, 1, C_BLUE);
     drawBtn(bHarder, "HARDER", C_INK);
     drawBtn(bEasier, "EASIER", C_INK);
     if (onDeck) drawBtn(bMenuT, "MENU", C_INK);
-    textAt("BY FILMOTE", COL_X + 32, 112, 1, C_SOFT);
+    if (hasImu) drawBtn(bFly, FLY_NAME[flyMode], C_BLUE);
   } else if (mode == MODE_PLAY) {
-    textAt("DRAG TO FLY", GW / 2, 7, 1, C_SOFT);
+    textAt(tilting() ? "TILT TO FLY" : "DRAG TO FLY", GW / 2, 7, 1, C_SOFT);
     textAt("FIRE AND ROLL ON THE RIGHT", GW / 2, GY + GH + 7, 1, C_SOFT);
     drawBtn(bFire, "FIRE", C_RED);
     drawBtn(bRoll, "ROLL", C_BLUE);
@@ -264,11 +332,13 @@ static uint32_t inputFrame = 0;
 
 static uint8_t readButtons() {
   touchRead();
+  imuRead();
   deckPoll();
   inputFrame++;
   int mode = modeNow();
   if (mode != inputMode) {
     inputMode = mode;
+    if (mode == MODE_PLAY) tiltLevel();
     for (int i = 0; i < 2; i++) stale[i] = tp[i].down;
   }
   uint8_t bits = 0;
@@ -283,6 +353,7 @@ static uint8_t readButtons() {
       if (mode == MODE_TITLE) {
         if (inBtn(bHarder, t.x, t.y)) bits |= UP_BUTTON;
         else if (inBtn(bEasier, t.x, t.y)) bits |= DOWN_BUTTON;
+        else if (hasImu && fresh && inBtn(bFly, t.x, t.y)) { flyMode = (flyMode + 1) % NFLY; scorePrefs.putUChar("fly", flyMode); uiMode = -1; }
         else if (onDeck && fresh && inBtn(bMenuT, t.x, t.y)) toMenu();
       } else if (mode == MODE_PLAY) {
         if (inBtn(bFire, t.x, t.y)) { if (inputFrame % 5 < 2) bits |= A_BUTTON; }
@@ -294,6 +365,7 @@ static uint8_t readButtons() {
       continue;
     }
     if (mode != MODE_PLAY) { bits |= A_BUTTON; continue; }
+    if (tilting()) { if (inputFrame % 5 < 2) bits |= A_BUTTON; continue; }
     // floating stick: drag away from where the finger landed
     stickSeen = true;
     if (!stickOn) { stickOn = true; stickX = t.x; stickY = t.y; }
@@ -310,6 +382,13 @@ static uint8_t readButtons() {
     if (inputFrame % 12 < 2) bits |= A_BUTTON;
   }
   if (!stickSeen) stickOn = false;
+  if (mode == MODE_PLAY && tilting()) {
+    // held sideways: the screen's long way is the sensor's Y, and up on the picture is its X
+    float k = flyMode == FLY_FLIPPED ? -1 : 1;
+    int sx = tiltStep(k * (accY - levelY), owedX), sy = tiltStep(-k * (accX - levelX), owedY);
+    if (sx) bits |= sx > 0 ? RIGHT_BUTTON : LEFT_BUTTON;
+    if (sy) bits |= sy > 0 ? DOWN_BUTTON : UP_BUTTON;
+  }
   return bits;
 }
 
@@ -359,7 +438,9 @@ void Arduboy2::boot() {
     if (esp_ota_get_boot_partition() != fac) esp_ota_set_boot_partition(fac);
   }
   touchInit();
+  imuInit();
   scorePrefs.begin("nineteen43", false);
+  flyMode = scorePrefs.getUChar("fly", FLY_TILT) % NFLY;
   deckScores.begin(scorePrefs);
   memset(arduboyScreen, 0, sizeof(arduboyScreen));
 }

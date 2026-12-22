@@ -55,8 +55,10 @@
   let side = false, mellow = null, heardAt = 0;
 
   function fit() {
-    const w = Math.min(document.documentElement.clientWidth, 560) - 24, h = innerHeight;
-    const s = side ? Math.min((w - 24) / 320, (h - 330) / 172, 1.7) : Math.min((w - 24) / 172, (h - 300) / 320, 1.8);
+    const wide = side && innerWidth > innerHeight && innerHeight < 560;   // phone turned sideways too: the deck gets the whole screen
+    document.querySelector("main").style.maxWidth = wide ? "none" : "";
+    const w = (wide ? document.documentElement.clientWidth : Math.min(document.documentElement.clientWidth, 560)) - 24, h = innerHeight;
+    const s = wide ? Math.min((w - 24) / 320, (h - 60) / 172) : side ? Math.min((w - 24) / 320, (h - 330) / 172, 1.7) : Math.min((w - 24) / 172, (h - 300) / 320, 1.8);
     const k = Math.max(side ? 0.8 : 0.9, s), long = k * 320 + 24, short = k * 172 + 24, st = $("box").style;
     $("shell").style.setProperty("--s", k);
     st.setProperty("--w", (side ? long : short) + "px"); st.setProperty("--h", (side ? short : long) + "px");
