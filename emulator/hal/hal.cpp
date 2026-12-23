@@ -170,6 +170,15 @@ int ble_hs_adv_parse_fields(ble_hs_adv_fields *f, const uint8_t *d, uint8_t) {
   f->mfg_data_len = 2;
   return 0;
 }
+static void (*airCb)(const esp_now_recv_info_t *, const uint8_t *, int) = nullptr;
+static void airTask(void *) {
+  static uint8_t d[256];
+  for (;;) {
+    for (int n; (n = hal_air_in(d, sizeof d)) > 0;) { esp_now_recv_info_t i = { nullptr, nullptr }; airCb(&i, d, n); }
+    hal_delay(2);
+  }
+}
+int esp_now_register_recv_cb(void (*cb)(const esp_now_recv_info_t *, const uint8_t *, int)) { airCb = cb; hal_task(airTask, nullptr); return 0; }
 static uint8_t zigCh = 11;
 int esp_ieee802154_set_channel(uint8_t c) { zigCh = c; return 0; }
 int esp_ieee802154_receive() {

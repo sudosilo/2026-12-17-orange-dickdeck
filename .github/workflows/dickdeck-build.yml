@@ -249,6 +249,24 @@ jobs:
             games/badapple
           test "$(stat -c %s build-apple/badapple.ino.bin)" -le 1572864
 
+      # ORANGE PHONE EDIT: Fold Wall is built twice, for the deck's big slot and as a program of its own for the plain 4MB boards
+      - name: Compile Fold Wall for the big slot
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=1572864 \
+            --output-dir build-fold \
+            games/foldwall
+          ls -la build-fold
+
+      - name: Compile Fold Wall for the plain screens
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,PartitionScheme=huge_app \
+            --output-dir build-foldscreen \
+            games/foldwall
+          ls -la build-foldscreen
+
       - name: Check the partition table has the menu and game slots
         run: |
           GEN=$(find ~/.arduino15 -name gen_esp32part.py | head -1)
@@ -290,6 +308,11 @@ jobs:
           cp build-key/keyring.ino.bin site/games/keyring.bin
           cp build-apple/badapple.ino.bin site/games/badapple.bin
           cp build-mellow/easymellow.ino.bin site/games/easymellow.bin
+          cp build-fold/foldwall.ino.bin site/games/foldwall.bin
+          mkdir -p site/foldscreen
+          cp build-foldscreen/foldwall.ino.bootloader.bin site/foldscreen/bootloader.bin
+          cp build-foldscreen/foldwall.ino.partitions.bin site/foldscreen/partitions.bin
+          cp build-foldscreen/foldwall.ino.bin site/foldscreen/app.bin
           cp 2026-12-20-green-easy-mellow-v1.apk site/
           mkdir -p site/mellow-loops && cp android/easymellow/assets/*.wav site/mellow-loops/
           cp web/* site/

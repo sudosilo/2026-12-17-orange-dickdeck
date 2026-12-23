@@ -40,6 +40,9 @@ int HALFN(hal_boot_get)(int running);    // slot number, or -1 for the menu
 void HALFN(hal_boot_set)(int slot);
 int HALFN(hal_sd)(int op, const char *a, const char *b, void *d, int n);
 int HALFN(hal_bulbs)(int op, int r, int g, int b);
+void HALFN(hal_air_out)(const uint8_t *d, int n);  // ESP-NOW, heard by other decks the page is running
+int HALFN(hal_air_in)(uint8_t *d, int cap);         // length, or 0
+uint32_t HALFN(hal_chip_id)();
 }
 
 #define ARDUINO 10819

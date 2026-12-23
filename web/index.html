@@ -94,6 +94,17 @@
     <a href="2026-12-21-green-easy-mellow-sim-v1.html" style="display:inline-block;margin-left:8px;padding:12px 20px;border-radius:10px;border:2px solid #e84828;background:#fff;color:#e84828;text-decoration:none">TRY IT HERE</a>
   </div>
 
+  <!-- ORANGE PHONE EDIT: the boards without touch -->
+  <div class="card">
+    <h2>Fold Wall screens</h2>
+    <p>For the boards without touch. Plug one in with the same BOOT steps, press INSTALL ON A SCREEN, then do the next one. It replaces what is on that board.</p>
+    <p>Send Fold Wall to a Dick Deck from the games list and open it there. Tap the deck, tap WALL, set how many screens go across and down, then tap PLACE SCREENS. Each screen lights up orange in turn, and you tap its spot.</p>
+    <p class="soft">Drag on the deck to move the paper on every screen. Tap it to show or hide the buttons.</p>
+    <button id="foldBtn">INSTALL ON A SCREEN</button>
+    <div class="bar" id="foldBar"><i></i></div>
+    <div class="log" id="foldLog"></div>
+  </div>
+
   <div class="card">
     <h2>Unlock a game</h2>
     <p>Paid games need a license key from the Gumroad receipt. Send Key Ring to the deck, open Key Ring on the deck, leave it plugged in, then fill this in and press UNLOCK. The deck joins the Wi-Fi network and checks the key with Gumroad. A key unlocks one deck.</p>
@@ -156,6 +167,8 @@
     { name: "Air Hunt", letter: "A", color: "#1b5fbf", url: "games/airhunt.bin", blurb: "A radio scavenger hunt over Wi-Fi, Bluetooth and Zigbee. Words hide in network and device names, fill the gaps on the hunt card, collect brands, makers and Zigbee and Thread networks. Goes in the big slot." },
     { name: "Key Ring", letter: "K", color: "#1e6fe8", url: "games/keyring.bin", blurb: "Unlocks the games you buy. Open it on the deck, then use Unlock a game below. Goes in the big slot." },
     { name: "Room Glow", letter: "G", color: "#1e6bff", url: "games/roomglow.bin", blurb: "A color memory game played on Zigbee color bulbs in the room. Pair bulbs straight to the deck, watch the room, repeat the colors on four giant pads. ROOM ONLY scores double. Goes in the big slot." },
+    // ORANGE PHONE EDIT
+    { name: "Fold Wall", letter: "W", color: "#0088c2", url: "games/foldwall.bin", blurb: "One sheet of folded paper across a whole wall of screens. Spin, tilt, stretch, shrink and fold it from this deck and every screen moves with it. Put the wall screen program on the other boards below. Goes in the big slot." },
     // GREEN PHONE EDIT: the video is picked here, packed in this browser and goes to the deck inside the player
     { name: "Bad Apple", letter: "B", color: "#d8282f", url: "games/badapple.bin", video: true, blurb: "The black and white shadow video, held sideways. No speaker, so it plays silent. Pick the video file from this phone or computer first. Goes in the big slot." }
   ];
@@ -285,6 +298,20 @@
       show("Install stopped: " + (e && e.message ? e.message : e) + ".", null);
     } finally {
       btn.disabled = false;
+    }
+  };
+
+  // ORANGE PHONE EDIT: the whole program for a 4MB board with no touch
+  $("foldBtn").onclick = async () => {
+    const show = shower("foldBar", "foldLog");
+    try {
+      show("Getting Fold Wall.", null);
+      const files = [];
+      for (const [url, address] of [["foldscreen/bootloader.bin", 0x0], ["foldscreen/partitions.bin", 0x8000], ["dickdeck-boot-app0.bin", 0xe000], ["foldscreen/app.bin", 0x10000]]) files.push({ address, data: await getBin(url) });
+      await writeDeck(files, show);
+      show("Fold Wall is on that screen. Plug in the next one.", null);
+    } catch (e) {
+      show("Install stopped: " + (e && e.message ? e.message : e) + ".", null);
     }
   };
 

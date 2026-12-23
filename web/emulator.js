@@ -116,6 +116,7 @@ export class Deck {
     this.boot = -1; this.running = -1;
     this.touches = []; this.held = []; this.liftAt = 0; this.bootPin = false;
     this.g = [0, 0, 1];
+    this.air = []; this.id = 0xDDC600;
     this.frame = new Uint16Array(W * H); this.fresh = false; this.light = 255;
     this.bulbs = +(this.set.get("page/bulbs") || [0])[0]; this.joinAt = 0;
     this.gen = 0; this.ex = null; this.clip = null; this.fault = "";
@@ -252,6 +253,10 @@ export class Deck {
       hal_serial_in(take) { return take ? (D.serial.length ? D.serial.shift() : -1) : D.serial.length; },
       hal_nvs_get(ns, k, p, n) { const d = D.set.get(str(ns) + "/" + str(k)); if (!d) return -1; if (n) u8(p, Math.min(n, d.length)).set(d.subarray(0, n)); return d.length; },
       hal_nvs_set(ns, k, p, n) { D.set.set(str(ns) + "/" + str(k), n < 0 ? null : u8(p, n).slice()); },
+      // ESP-NOW: a page running several decks passes these between them
+      hal_air_out(p, n) { D.on.air && D.on.air(u8(p, n).slice()); },
+      hal_air_in(p, cap) { const m = D.air.shift(); if (!m) return 0; u8(p, cap).set(m); return m.length; },
+      hal_chip_id: () => D.id,
       hal_flash_read(at, p, n) { D.flash.read(at >>> 0, u8(p, n)); },
       hal_flash_write(at, p, n) { D.flash.write(at >>> 0, u8(p, n).slice()); },
       hal_flash_erase(at, n) { D.flash.erase(at >>> 0, n >>> 0); },

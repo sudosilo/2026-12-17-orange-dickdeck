@@ -6,6 +6,6 @@ A web page installs the deck system over USB, then sends games to the deck one a
 
 Live at sudosilo.github.io/2026-12-17-orange-dickdeck/
 
-Latest change. 2026-12-22, v2026.12.22b. 1943 flies by tilt, on the deck and in the emulator. FIRE or a finger on the picture shoots, ROLL dodges, and a new button on its title picks tilt, flipped tilt or drag. The emulator fills the screen when the phone is turned sideways.
+Latest change. 2026-12-23, v2026.12.23. Added Fold Wall. One sheet of folded paper from the fold pattern generator runs across a wall of screens, and any deck with touch spins, tilts, stretches, sizes and folds it on all of them at once over ESP-NOW. Boards without touch get their own installer on the site.
 
 See CHANGELOG.md for the full history.

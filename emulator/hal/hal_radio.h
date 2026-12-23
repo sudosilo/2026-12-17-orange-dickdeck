@@ -20,6 +20,20 @@ inline int esp_wifi_stop() { return 0; }
 inline int esp_wifi_deinit() { return 0; }
 inline int esp_wifi_scan_start(wifi_scan_config_t *, bool) { hal_delay(1800); return 0; }
 int esp_wifi_scan_get_ap_records(uint16_t *n, wifi_ap_record_t *r);
+#define WIFI_PS_NONE 0
+#define WIFI_SECOND_CHAN_NONE 0
+#define WIFI_IF_STA 0
+#define ESP_MAC_WIFI_STA 0
+inline int esp_wifi_set_ps(int) { return 0; }
+inline int esp_wifi_set_channel(uint8_t, int) { return 0; }
+inline int esp_read_mac(uint8_t *m, int) { uint32_t i = hal_chip_id(); m[0] = 2; m[1] = m[2] = 0; m[3] = i >> 16; m[4] = i >> 8; m[5] = i; return 0; }
+// ---------- ESP-NOW ----------
+struct esp_now_recv_info_t { uint8_t *src_addr, *des_addr; };
+struct esp_now_peer_info_t { uint8_t peer_addr[6]; uint8_t channel; int ifidx; bool encrypt; };
+int esp_now_register_recv_cb(void (*cb)(const esp_now_recv_info_t *, const uint8_t *, int));
+inline int esp_now_init() { return 0; }
+inline int esp_now_add_peer(const esp_now_peer_info_t *) { return 0; }
+inline int esp_now_send(const uint8_t *, const uint8_t *d, size_t n) { hal_air_out(d, (int)n); return 0; }
 uint32_t esp_rom_crc32_le(uint32_t c, const uint8_t *d, uint32_t n);
 // ---------- Bluetooth ----------
 #define BLE_GAP_EVENT_DISC 7
