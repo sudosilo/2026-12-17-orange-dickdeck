@@ -105,6 +105,18 @@
     <div class="log" id="foldLog"></div>
   </div>
 
+  <!-- ORANGE PHONE EDIT: Termbeat on many screens -->
+  <div class="card">
+    <h2>Termbeat screens</h2>
+    <p>For the boards without touch. Plug one in with the same BOOT steps, press INSTALL ON A SCREEN, then do the next one. It replaces what is on that board. Dick Decks get Termbeat from the games list instead.</p>
+    <p>Turn everything on and the screens find each other. Tap the beat on any deck. A short press on BOOT changes a screen's skin. Hold a finger on a deck for its settings.</p>
+    <p class="soft">For a song, leave any one of them plugged into the phone or computer, open the Termbeat page in Chrome, press Deck, and play.</p>
+    <button id="tbBtn">INSTALL ON A SCREEN</button>
+    <a href="termbeat-wall.html" style="display:inline-block;margin-left:8px;padding:12px 20px;border-radius:10px;border:2px solid #e84828;background:#fff;color:#e84828;text-decoration:none">TRY IT HERE</a>
+    <div class="bar" id="tbBar"><i></i></div>
+    <div class="log" id="tbLog"></div>
+  </div>
+
   <div class="card">
     <h2>Unlock a game</h2>
     <p>Paid games need a license key from the Gumroad receipt. Send Key Ring to the deck, open Key Ring on the deck, leave it plugged in, then fill this in and press UNLOCK. The deck joins the Wi-Fi network and checks the key with Gumroad. A key unlocks one deck.</p>
@@ -169,6 +181,8 @@
     { name: "Room Glow", letter: "G", color: "#1e6bff", url: "games/roomglow.bin", blurb: "A color memory game played on Zigbee color bulbs in the room. Pair bulbs straight to the deck, watch the room, repeat the colors on four giant pads. ROOM ONLY scores double. Goes in the big slot." },
     // ORANGE PHONE EDIT
     { name: "Fold Wall", letter: "W", color: "#0088c2", url: "games/foldwall.bin", blurb: "One sheet of folded paper across a whole wall of screens. Spin, tilt, stretch, shrink and fold it from this deck and every screen moves with it. Put the wall screen program on the other boards below. Goes in the big slot." },
+    // ORANGE PHONE EDIT
+    { name: "Termbeat", letter: "T", color: "#2b5d4e", url: "games/termbeat.bin", blurb: "A wall of fake terminals that all type on the same beat. Every deck picks its own skin. Tap the beat on any deck, or let a song from the Termbeat page drive it over the USB-C cable. Goes in the big slot." },
     // GREEN PHONE EDIT: the video is picked here, packed in this browser and goes to the deck inside the player
     { name: "Bad Apple", letter: "B", color: "#d8282f", url: "games/badapple.bin", video: true, blurb: "The black and white shadow video, held sideways. No speaker, so it plays silent. Pick the video file from this phone or computer first. Goes in the big slot." }
   ];
@@ -302,18 +316,22 @@
   };
 
   // ORANGE PHONE EDIT: the whole program for a 4MB board with no touch
-  $("foldBtn").onclick = async () => {
-    const show = shower("foldBar", "foldLog");
-    try {
-      show("Getting Fold Wall.", null);
-      const files = [];
-      for (const [url, address] of [["foldscreen/bootloader.bin", 0x0], ["foldscreen/partitions.bin", 0x8000], ["dickdeck-boot-app0.bin", 0xe000], ["foldscreen/app.bin", 0x10000]]) files.push({ address, data: await getBin(url) });
-      await writeDeck(files, show);
-      show("Fold Wall is on that screen. Plug in the next one.", null);
-    } catch (e) {
-      show("Install stopped: " + (e && e.message ? e.message : e) + ".", null);
-    }
-  };
+  function screenInstaller(btn, bar, log, folder, name) {
+    $(btn).onclick = async () => {
+      const show = shower(bar, log);
+      try {
+        show("Getting " + name + ".", null);
+        const files = [];
+        for (const [url, address] of [[folder + "/bootloader.bin", 0x0], [folder + "/partitions.bin", 0x8000], ["dickdeck-boot-app0.bin", 0xe000], [folder + "/app.bin", 0x10000]]) files.push({ address, data: await getBin(url) });
+        await writeDeck(files, show);
+        show(name + " is on that screen. Plug in the next one.", null);
+      } catch (e) {
+        show("Install stopped: " + (e && e.message ? e.message : e) + ".", null);
+      }
+    };
+  }
+  screenInstaller("foldBtn", "foldBar", "foldLog", "foldscreen", "Fold Wall");
+  screenInstaller("tbBtn", "tbBar", "tbLog", "termbeatscreen", "Termbeat");
 
   // GREEN PHONE EDIT: picks a video file and packs it into the player, ready for SEND TO DECK
   function videoPicker(g, row) {

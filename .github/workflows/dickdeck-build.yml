@@ -267,6 +267,24 @@ jobs:
             games/foldwall
           ls -la build-foldscreen
 
+      # ORANGE PHONE EDIT: Termbeat is built twice too, for the big slot and for the plain screens
+      - name: Compile Termbeat for the big slot
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=1572864 \
+            --output-dir build-tb \
+            games/termbeat
+          ls -la build-tb
+
+      - name: Compile Termbeat for the plain screens
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,PartitionScheme=huge_app \
+            --output-dir build-tbscreen \
+            games/termbeat
+          ls -la build-tbscreen
+
       - name: Check the partition table has the menu and game slots
         run: |
           GEN=$(find ~/.arduino15 -name gen_esp32part.py | head -1)
@@ -313,6 +331,11 @@ jobs:
           cp build-foldscreen/foldwall.ino.bootloader.bin site/foldscreen/bootloader.bin
           cp build-foldscreen/foldwall.ino.partitions.bin site/foldscreen/partitions.bin
           cp build-foldscreen/foldwall.ino.bin site/foldscreen/app.bin
+          cp build-tb/termbeat.ino.bin site/games/termbeat.bin
+          mkdir -p site/termbeatscreen
+          cp build-tbscreen/termbeat.ino.bootloader.bin site/termbeatscreen/bootloader.bin
+          cp build-tbscreen/termbeat.ino.partitions.bin site/termbeatscreen/partitions.bin
+          cp build-tbscreen/termbeat.ino.bin site/termbeatscreen/app.bin
           cp 2026-12-20-green-easy-mellow-v1.apk site/
           mkdir -p site/mellow-loops && cp android/easymellow/assets/*.wav site/mellow-loops/
           cp web/* site/

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<!-- ORANGE PHONE EDIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="only light">
+<title>Termbeat on nine decks</title>
+<style>
+  :root { color-scheme: only light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff8f0; color: #1e1e28; font: 16px/1.4 system-ui, sans-serif; }
+  main { max-width: min(600px, 62vh); min-width: min(100%, 320px); margin: 0 auto; padding: 12px 12px 200px; }
+  #wall { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 6px; background: #ffaa3c; border: 3px solid #e84828; border-radius: 14px; }
+  canvas { display: block; width: 100%; height: auto; border-radius: 6px; background: #fff; touch-action: none; cursor: pointer; }
+  p { margin: 10px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <div id="wall" aria-label="Nine decks running Termbeat in sync"></div>
+  <p id="msg" role="status">Tap a beat on any screen and all nine follow. Hold a finger on one for its settings.</p>
+</main>
+<script type="module">
+  // nine copies of the real deck program, passing the same radio packets the boards would
+  import { Deck } from "./emulator.js";
+  const COLOR = new Uint32Array(65536);
+  for (let p = 0; p < 65536; p++) COLOR[p] = (255 << 24 | Math.round((p & 31) * 255 / 31) << 16 | Math.round((p >> 5 & 63) * 255 / 63) << 8 | Math.round((p >> 11) * 255 / 31)) >>> 0;
+  const program = { id: "termbeat", name: "Termbeat", size: 0 };
+  const code = fetch("emulator/termbeat.wasm", { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error("missing"); return r.arrayBuffer(); }).then((b) => WebAssembly.compile(b));
+  code.catch(() => {});
+  const boards = window.boards = [];
+  class Board extends Deck {
+    constructor(i) {
+      super("", [program], { air: (m) => { for (const b of boards) if (b !== this && b.ex) b.air.push(m); } });
+      this.id = 0x100 + i * 7; this.boot = -1;
+      const kept = new Map();
+      this.set = { get: (k) => kept.get(k) || null, set: (k, d) => { d ? kept.set(k, d) : kept.delete(k); } };
+      const cv = this.cv = document.createElement("canvas");
+      cv.width = 172; cv.height = 320;
+      this.ctx = cv.getContext("2d"); this.img = this.ctx.createImageData(172, 320); this.px = new Uint32Array(this.img.data.buffer);
+      document.getElementById("wall").append(cv);
+      const at = (v, n) => Math.max(0, Math.min(n - 1, Math.floor(v * n)));
+      const spot = (e) => { const r = cv.getBoundingClientRect(); return { x: at((e.clientX - r.left) / r.width, 172), y: at((e.clientY - r.top) / r.height, 320) }; };
+      let finger = null;
+      cv.onpointerdown = (e) => { if (e.button || finger !== null) return; e.preventDefault(); finger = e.pointerId; cv.setPointerCapture(finger); this.touch([spot(e)]); };
+      cv.onpointermove = (e) => { if (e.pointerId === finger) this.touch([spot(e)]); };
+      cv.onpointerup = cv.onpointercancel = (e) => { if (e.pointerId === finger) { finger = null; this.touch([]); } };
+      cv.oncontextmenu = (e) => e.preventDefault();
+    }
+    module() { return code; }
+    show() { if (!this.fresh) return; this.fresh = false; for (let i = 0; i < this.px.length; i++) this.px[i] = COLOR[this.frame[i]]; this.ctx.putImageData(this.img, 0, 0); }
+  }
+  for (let i = 0; i < 9; i++) boards.push(new Board(i));
+  try {
+    await code;
+    for (const b of boards) await b.reset();
+    // straight to the terminals, the way the wall looks after PLAY
+    for (const b of boards) { b.step(1500); b.touch([{ x: 86, y: 258 }]); }
+    let last = performance.now(), n = 0;
+    requestAnimationFrame(function draw(now) {
+      requestAnimationFrame(draw);
+      const ms = Math.min(50, now - last);
+      last = now;
+      if (++n === 8) for (const b of boards) b.touch([]);
+      for (let t = 0; t < ms; t += 5) for (const b of boards) b.step(Math.min(5, ms - t));
+      for (const b of boards) b.show();
+    });
+  } catch (e) { document.getElementById("msg").textContent = "The wall could not load. Check the connection and open the page again."; }
+</script>
+</body>
+</html>
