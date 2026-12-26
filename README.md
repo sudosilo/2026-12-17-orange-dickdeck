@@ -6,6 +6,6 @@ A web page installs the deck system over USB, then sends games to the deck one a
 
 Live at sudosilo.github.io/2026-12-17-orange-dickdeck/
 
-Latest change. 2026-12-23, v2026.12.23. Added Fold Wall. One sheet of folded paper from the fold pattern generator runs across a wall of screens, and any deck with touch spins, tilts, stretches, sizes and folds it on all of them at once over ESP-NOW. Boards without touch get their own installer on the site.
+Latest change. 2026-12-24, v2026.12.24. Added Termbeat, a wall of fake terminals that all type on the same beat, synced over ESP-NOW. The site has a page for the Termbeat wall.
 
 See CHANGELOG.md for the full history.
