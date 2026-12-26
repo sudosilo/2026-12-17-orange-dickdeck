@@ -4,6 +4,7 @@
 // Tap an empty grill to start the next item an order needs. Tap again when the ring reaches green to pull it;
 // the first part of the green is a perfect pull that grows the combo. Tap too early and it is tossed raw,
 // wait too long and it burns (tap to scrape). A bowl serves itself when complete.
+// PURPLE EDIT: some orders want a soda. Hold the soda bar to pour and let go in the green; past the rim it spills.
 // Customers who wait too long walk out; three walkouts end the shift. Levels speed things up.
 // Back to the Dick Deck menu: MENU on the title or results screen, RESET, or hold BOOT for three seconds.
 
@@ -152,7 +153,7 @@ void touchRead() {
 
 
 // ---------- foods ----------
-enum { NOODLES, CHICKEN, STEAK, SALMON, TOFU, VEGGIES, NFOOD };
+enum { NOODLES, CHICKEN, STEAK, SALMON, TOFU, VEGGIES, NFOOD, SODA = NFOOD };
 struct Food { const char *name; float cook, window; uint32_t raw, cooked; };
 const Food FOODS[NFOOD] = {
   { "YAKISOBA", 6.0f, 2.6f, 0xE8D9A0, 0xC98A3A },
@@ -165,6 +166,20 @@ const Food FOODS[NFOOD] = {
 const char *ORDER_NAMES[4] = { "CHICKEN TERIYAKI", "STEAK TERIYAKI", "TERIYAKI SALMON", "SPICY TOFU" };
 #define PERFECT 0.45f
 enum { G_EMPTY, G_COOKING, G_READY, G_BURNT };
+
+// PURPLE EDIT: soda fountain and kitchen effects
+const uint32_t FLAVORS[3] = { 0x6B2E1A, 0xF08A24, 0x7B3FB0 };
+const uint32_t SKINS[6] = { 0xF1C9A5, 0xD9A27A, 0xB57A52, 0x8C5A3C, 0xF3D6C0, 0x6E4630 };
+#define POUR_SECONDS 1.9f
+#define SODA_OK 0.62f
+#define SODA_GREEN 0.78f
+#define SODA_LATE 0.92f
+#define NPUFF 26
+Puff puffs[NPUFF];
+float sodaFill = 0;
+uint8_t sodaFlavor = 0;
+bool sodaPour = false;
+int spillT = 0;
 
 #define MAXORD 3
 Order orders[MAXORD];
@@ -194,11 +209,15 @@ void floater(int x, int y, uint16_t c, const char *t) {
 #define HUD 22
 #define TICKET_Y 24
 #define TICKET_H 30
-#define GRILL_Y (TICKET_Y + MAXORD * (TICKET_H + 3) + 6)
+#define GRILL_Y (TICKET_Y + MAXORD * (TICKET_H + 3) - 2)
+#define SODA_X 6
+#define SODA_Y 272
+#define SODA_W (SW - 12)
+#define SODA_H 35
 void grillRect(int i, int &x, int &y, int &w, int &h) {
   int pad = 6;
   w = (SW - pad * 3) / 2;
-  h = (SH - GRILL_Y - pad * 3 - 14) / 2;
+  h = (SODA_Y - GRILL_Y - pad * 3) / 2;
   x = pad + (i % 2) * (w + pad);
   y = GRILL_Y + pad + (i / 2) * (h + pad);
 }
@@ -209,6 +228,8 @@ void newShift() {
   for (int i = 0; i < MAXORD; i++) orders[i].live = false;
   for (int i = 0; i < 4; i++) grills[i] = { G_EMPTY, 0, -1, 0, 0 };
   for (int i = 0; i < 6; i++) floats[i].life = 0;
+  for (int i = 0; i < NPUFF; i++) puffs[i].life = 0;
+  sodaFill = 0; sodaPour = false; spillT = 0;
   say("ORDERS INCOMING");
 }
 
@@ -224,6 +245,9 @@ void makeOrder(Order &o) {
     if (extra != protein) { o.needs[o.nNeeds++] = extra; o.nameIdx = 255; }
   }
   o.needs[o.nNeeds++] = VEGGIES;
+  o.skin = esp_random() % 6;
+  o.flavor = esp_random() % 3;
+  if (served > 0 && frand(0, 1) < 0.5f) o.needs[o.nNeeds++] = SODA;
   o.got = 0;
   o.maxPatience = o.patience = patienceFor() + (o.nNeeds - 3) * 6;
   o.tag = hex(TAGS[tagIdx++ % 4]);
@@ -237,7 +261,7 @@ bool nextJob(int &ord, int &food) {
     Order &o = orders[i];
     if (!o.live) continue;
     for (int j = 0; j < o.nNeeds; j++) {
-      if (o.got & (1 << j)) continue;
+      if (o.needs[j] == SODA || (o.got & (1 << j))) continue;
       bool busy = false;
       for (int g = 0; g < 4; g++) if ((grills[g].status == G_COOKING || grills[g].status == G_READY) && grills[g].order == i && grills[g].food == o.needs[j]) busy = true;
       // two of the same protein in one bowl: count grills already on it
@@ -265,6 +289,63 @@ void serveIfDone(int i) {
   if (served % 5 == 0) { level++; char l[28]; snprintf(l, sizeof(l), "LEVEL %d RUSH", level); say(l); }
 }
 
+// PURPLE EDIT: kind 0 steam, 1 smoke, 2 spark
+void puff(float x, float y, uint8_t kind) {
+  int k = 0;
+  for (int i = 0; i < NPUFF; i++) if (puffs[i].life < puffs[k].life) k = i;
+  Puff &p = puffs[k];
+  p.x = x; p.y = y; p.vx = frand(-0.25f, 0.25f); p.vy = -frand(0.4f, 0.8f); p.kind = kind;
+  p.life = p.full = 26 + esp_random() % 14;
+}
+void sparks(int x, int y) {
+  static const int8_t D[8][2] = { { 3, 0 }, { 2, 2 }, { 0, 3 }, { -2, 2 }, { -3, 0 }, { -2, -2 }, { 0, -3 }, { 2, -2 } };
+  for (int i = 0; i < 8; i++) {
+    puff(x, y, 2);
+    for (int k = 0; k < NPUFF; k++) if (puffs[k].kind == 2 && puffs[k].life == puffs[k].full && puffs[k].x == x && puffs[k].y == y && puffs[k].full != 16) {
+      puffs[k].vx = D[i][0]; puffs[k].vy = D[i][1]; puffs[k].life = puffs[k].full = 16; break;
+    }
+  }
+}
+
+// ---------- soda ----------
+int sodaOrder(int &slot) {
+  int best = -1;
+  for (int i = 0; i < MAXORD; i++) {
+    if (!orders[i].live) continue;
+    for (int j = 0; j < orders[i].nNeeds; j++)
+      if (orders[i].needs[j] == SODA && !(orders[i].got & (1 << j)) && (best < 0 || orders[i].patience < orders[best].patience)) { best = i; slot = j; }
+  }
+  return best;
+}
+void sodaPress() {
+  int slot, o = sodaOrder(slot);
+  if (o < 0) { say("NO SODA ORDERED YET"); return; }
+  if (sodaFill <= 0) sodaFlavor = orders[o].flavor;
+  sodaPour = true;
+}
+void sodaRelease() {
+  sodaPour = false;
+  if (sodaFill < SODA_OK) { say("HOLD TO KEEP POURING"); return; }
+  int slot, o = sodaOrder(slot);
+  if (o < 0) { say("NOBODY WANTS IT NOW"); return; }
+  bool perfect = sodaFill >= SODA_GREEN && sodaFill < SODA_LATE;
+  orders[o].got |= (1 << slot);
+  combo = perfect ? combo + 1 : 0;
+  int pts = (int)roundf((perfect ? 50 : 25) * mult());
+  score += pts;
+  char t[16]; snprintf(t, sizeof(t), "%s+%d", perfect ? "PERFECT " : "", pts);
+  floater(SODA_X + 50, SODA_Y - 6, perfect ? C_GREEN : C_INK, t);
+  if (perfect) sparks(SODA_X + 20, SODA_Y + 16);
+  sodaFill = 0;
+  serveIfDone(o);
+}
+void sodaUpdate(float dt) {
+  if (spillT > 0) spillT--;
+  if (!sodaPour) return;
+  sodaFill += dt / POUR_SECONDS;
+  if (sodaFill >= 1) { sodaFill = 0; sodaPour = false; spillT = 45; combo = 0; say("SODA ALL OVER THE FLOOR"); }
+}
+
 void deliver(Grill &g, int gi) {
   const Food &f = FOODS[g.food];
   bool perfect = g.t <= f.cook + f.window * PERFECT;
@@ -285,6 +366,7 @@ void deliver(Grill &g, int gi) {
   score += pts;
   char t[16]; snprintf(t, sizeof(t), "%s+%d", perfect ? "PERFECT " : "", pts);
   floater(x + 4, y + h / 2, perfect ? C_GREEN : C_INK, t);
+  if (perfect) sparks(x + w / 2, y + h / 2 - 5);
   g = { G_EMPTY, 0, -1, 0, 0 };
   serveIfDone(target);
 }
@@ -303,6 +385,8 @@ void tapGrill(int i) {
     deliver(g, i);
   } else {
     say("SCRAPED THE GRILL");
+    int x, y, w, h; grillRect(i, x, y, w, h);
+    for (int k = 0; k < 5; k++) puff(x + w / 2 + frand(-14, 14), y + h / 2, 1);
     g = { G_EMPTY, 0, -1, 0, 0 };
   }
 }
@@ -311,6 +395,8 @@ void update(float dt) {
   frameN++;
   if (toastT > 0) toastT--;
   for (int i = 0; i < 6; i++) if (floats[i].life > 0) { floats[i].life--; floats[i].y -= 0.5f; }
+  for (int i = 0; i < NPUFF; i++) if (puffs[i].life > 0) { puffs[i].life--; puffs[i].x += puffs[i].vx; puffs[i].y += puffs[i].vy; }
+  sodaUpdate(dt);
   nextOrderIn -= dt;
   if (nextOrderIn <= 0 && liveOrders() < maxOrders()) {
     for (int i = 0; i < MAXORD; i++) if (!orders[i].live) { makeOrder(orders[i]); break; }
@@ -334,10 +420,11 @@ void update(float dt) {
     if (g.shake > 0) g.shake -= dt;
     if (g.status == G_COOKING || g.status == G_READY) {
       g.t += dt;
+      if ((frameN + i * 5) % 14 == 0) { int x, y, w, h; grillRect(i, x, y, w, h); puff(x + w / 2 + frand(-12, 12), y + h / 2 - 10, 0); }
       const Food &f = FOODS[g.food];
       if (g.t >= f.cook + f.window) { g.status = G_BURNT; combo = 0; char t[28]; snprintf(t, sizeof(t), "%s BURNT", f.name); say(t); }
       else if (g.t >= f.cook) g.status = G_READY;
-    }
+    } else if (g.status == G_BURNT && (frameN + i * 5) % 9 == 0) { int x, y, w, h; grillRect(i, x, y, w, h); puff(x + w / 2 + frand(-12, 12), y + h / 2 - 8, 1); }
   }
 }
 
@@ -355,15 +442,181 @@ void heart(int x, int y, uint16_t c) {
   cv->fillTriangle(x - 4, y + 1, x + 4, y + 1, x, y + 6, c);
 }
 
-void drawFood(int cx, int cy, int food, float d, float b, int s) {
-  uint16_t c = b > 0 ? mix(FOODS[food].cooked, BURNT, b) : mix(FOODS[food].raw, FOODS[food].cooked, d);
-  switch (food) {
-    case NOODLES: for (int k = -2; k <= 2; k++) cv->drawLine(cx - s, cy + k * 3, cx + s, cy + k * 3 + (k % 2 ? 2 : -2), c); break;
-    case VEGGIES: cv->fillCircle(cx - s / 2, cy, s / 2, c); cv->fillCircle(cx + s / 2, cy + 2, s / 2, c); cv->fillCircle(cx, cy - s / 2, s / 2, c); break;
-    case SALMON: cv->fillRoundRect(cx - s, cy - s / 2, s * 2, s, 4, c); cv->drawLine(cx - s + 3, cy, cx + s - 3, cy, mix(0xFFFFFF, 0xFFFFFF, 0)); break;
-    case TOFU: cv->fillRect(cx - s + 2, cy - s / 2, s - 2, s - 2, c); cv->fillRect(cx + 1, cy - s / 2 + 2, s - 2, s - 2, c); break;
-    default: cv->fillRoundRect(cx - s, cy - s / 2, s * 2, s, 6, c); for (int k = -1; k <= 1; k++) cv->drawLine(cx + k * 6 - 3, cy - s / 2 + 2, cx + k * 6 + 3, cy + s / 2 - 2, mix(0x000000, 0x000000, 0)); break;
+// ---------- PURPLE EDIT: food art ----------
+// d is how cooked, b is how burnt, s is half the width. gFade washes a picture out toward the ticket paper.
+float gFade = 0;
+uint32_t mix32(uint32_t a, uint32_t b, float t) {
+  // whole number math, the C6 has no float unit
+  int k = constrain((int)(t * 256), 0, 256), j = 256 - k;
+  return ((((a & 0xFF00FF) * j + (b & 0xFF00FF) * k) >> 8) & 0xFF00FF) | ((((a >> 8 & 0xFF) * j + (b >> 8 & 0xFF) * k) & 0xFF00));
+}
+uint16_t tint(uint32_t raw, uint32_t cooked, float d, float b) {
+  uint32_t c = b > 0 ? mix32(cooked, BURNT, b * 0.9f) : mix32(raw, cooked, d);
+  return hex(gFade > 0 ? mix32(c, 0xFFFFFF, gFade) : c);
+}
+void thick(int x0, int y0, int x1, int y1, int w, uint16_t c) {
+  bool flat = abs(x1 - x0) > abs(y1 - y0);
+  for (int k = 0; k < w; k++) {
+    int o = k - w / 2;
+    if (flat) cv->drawLine(x0, y0 + o, x1, y1 + o, c); else cv->drawLine(x0 + o, y0, x1 + o, y1, c);
   }
+}
+void cube(int x, int y, int a, uint16_t top, uint16_t left, uint16_t right) {
+  int q = max(1, a / 2);
+  cv->fillTriangle(x - a, y, x, y + q, x - a, y + a, left);
+  cv->fillTriangle(x, y + q, x, y + q + a, x - a, y + a, left);
+  cv->fillTriangle(x + a, y, x, y + q, x + a, y + a, right);
+  cv->fillTriangle(x, y + q, x, y + q + a, x + a, y + a, right);
+  cv->fillTriangle(x - a, y, x + a, y, x, y - q, top);
+  cv->fillTriangle(x - a, y, x + a, y, x, y + q, top);
+}
+void drawSoda(int cx, int cy, int s, uint32_t flavor, float fill) {
+  // cup tapers toward the bottom; fill runs 0 to 1
+  int top = cy - s + 2, bot = cy + s, half = max(3, s * 5 / 8);
+  for (int y = top; y <= bot; y++) {
+    int hw = half - (y - top) * half / (4 * (bot - top));
+    bool wet = (bot - y) < fill * (bot - top);
+    cv->drawFastHLine(cx - hw, y, hw * 2 + 1, wet ? tint(flavor, flavor, 0, 0) : tint(0xF4F8F8, 0xF4F8F8, 0, 0));
+    cv->drawPixel(cx - hw, y, tint(0x6F777E, 0x6F777E, 0, 0));
+    cv->drawPixel(cx + hw, y, tint(0x6F777E, 0x6F777E, 0, 0));
+    if (wet && hw > 3) cv->drawPixel(cx - hw + 2, y, tint(mix32(flavor, 0xFFFFFF, 0.45f), 0, 0, 0));
+  }
+}
+void sodaLid(int cx, int cy, int s) {
+  int top = cy - s + 2, half = max(3, s * 5 / 8);
+  cv->fillRect(cx - half - 1, top - 1, half * 2 + 3, 2, tint(0xC7361F, 0xC7361F, 0, 0));
+  cv->drawLine(cx + 1, top - 1, cx + 3, top - 4, tint(0xC7361F, 0xC7361F, 0, 0));
+}
+
+void drawFood(int cx, int cy, int food, float d, float b, int s) {
+  bool big = s >= 10;
+  auto U = [&](int v) { return v * s / 16; };
+  switch (food) {
+    case NOODLES: {
+      cv->fillEllipse(cx, cy + U(2), U(16), U(11), tint(0xD8C486, 0x9A6426, d, b));
+      static const int8_t N[9][6] = { { -14, 3, -4, -9, 6, 4 }, { -12, 7, 0, -4, 12, 6 }, { -8, -7, 3, 2, 13, -4 }, { -15, -1, -6, 9, 4, 9 }, { -5, -9, 6, -10, 12, 1 },
+        { -10, 1, 0, 8, 11, 9 }, { -13, -4, -2, -1, 5, -9 }, { -3, 10, 7, 1, 14, 3 }, { -7, 5, 1, -7, 9, -7 } };
+      for (int k = 0; k < (big ? 9 : 5); k++) {
+        uint16_t c = k % 3 == 0 ? tint(0xFFF3C8, 0xE8B860, d, b) : tint(0xF1DDA0, 0xCE9240, d, b);
+        thick(cx + U(N[k][0]), cy + U(N[k][1]), cx + U(N[k][2]), cy + U(N[k][3]), big ? 2 : 1, c);
+        thick(cx + U(N[k][2]), cy + U(N[k][3]), cx + U(N[k][4]), cy + U(N[k][5]), big ? 2 : 1, c);
+      }
+      if (big) for (int k = 0; k < 6; k++) cv->fillRect(cx + U(N[k][2] + 3), cy + U(N[k][5]), 2, 2, tint(0x6DBE5A, 0x2F8038, d, b));
+      break;
+    }
+    case CHICKEN: {
+      static const int8_t P[4][4] = { { -8, -5, 8, 6 }, { 7, -7, 8, 5 }, { -6, 6, 8, 5 }, { 8, 5, 7, 6 } };
+      for (int k = 0; k < 4; k++) {
+        int x = cx + U(P[k][0]), y = cy + U(P[k][1]), rx = U(P[k][2]), ry = U(P[k][3]);
+        cv->fillEllipse(x, y + 1, rx, ry, tint(0xD9A090, 0x7C3F16, d, b));
+        cv->fillEllipse(x, y, max(1, rx - 1), max(1, ry - 1), tint(0xF6CDBB, 0xC47A34, d, b));
+        if (big) cv->drawFastHLine(x - rx / 2, y - ry / 2, rx / 2 + 1, tint(0xFFE6DA, 0xF0BC70, d, b));
+      }
+      if (big && d > 0.8f && b <= 0) for (int k = 0; k < 4; k++) { cv->fillRect(cx + U(P[k][0]) + 1, cy + U(P[k][1]) + 1, 2, 1, hex(0xFFF3D0)); cv->fillRect(cx + U(P[k][0]) - 3, cy + U(P[k][1]) + 2, 1, 2, hex(0xFFF3D0)); }
+      break;
+    }
+    case STEAK: {
+      uint16_t fat = tint(0xFBEFE4, 0xE2B983, d, b), meat = tint(0xC93B42, 0x74381F, d, b);
+      cv->fillEllipse(cx - U(3), cy, U(13), U(11), fat);
+      cv->fillEllipse(cx + U(8), cy + U(3), U(8), U(8), fat);
+      cv->fillEllipse(cx - U(3), cy, max(2, U(13) - 2), max(2, U(11) - 2), meat);
+      cv->fillEllipse(cx + U(8), cy + U(3), max(1, U(8) - 2), max(1, U(8) - 2), meat);
+      if (big && d < 0.5f && b <= 0) { cv->drawLine(cx - U(9), cy - U(3), cx - U(2), cy + U(1), hex(0xE88A88)); cv->drawLine(cx - U(4), cy + U(5), cx + U(4), cy + U(2), hex(0xE88A88)); }
+      if (d > 0.45f || b > 0) for (int k = 0; k < 3; k++) thick(cx + U(-12 + k * 8), cy + U(5), cx + U(-6 + k * 8), cy - U(6), big ? 2 : 1, tint(0x74381F, 0x33180E, min(1.0f, (d - 0.45f) * 2.5f), b));
+      break;
+    }
+    case SALMON: {
+      cv->fillRoundRect(cx - U(15), cy - U(7), U(30), U(17), U(5), tint(0x8E989E, 0x4E5558, d, b));
+      cv->fillRoundRect(cx - U(15), cy - U(9), U(30), U(15), U(5), tint(0xFA8460, 0xE39A6C, d, b));
+      for (int k = -1; k <= 2; k++) {
+        int x = cx + U(k * 8 - 6);
+        cv->drawLine(x, cy - U(8), x + U(4), cy - U(2), tint(0xFFD8C8, 0xF9DDC0, d, b));
+        cv->drawLine(x + U(4), cy - U(2), x, cy + U(4), tint(0xFFD8C8, 0xF9DDC0, d, b));
+      }
+      if (big && d > 0.7f) cv->drawFastHLine(cx - U(12), cy - U(8), U(24), tint(0xE39A6C, 0xA85A2A, 1, b));
+      break;
+    }
+    case TOFU: {
+      uint16_t t = tint(0xFFFBEF, 0xF0C468, d, b), l = tint(0xE9E1CB, 0xC98A34, d, b), r = tint(0xD3CAB0, 0x9C6420, d, b);
+      int a = max(3, U(8));
+      cube(cx, cy - U(7), a, t, l, r);
+      cube(cx - U(8), cy + U(2), a, t, l, r);
+      cube(cx + U(8), cy + U(2), a, t, l, r);
+      if (big && d > 0.6f && b <= 0) { cv->drawLine(cx - U(11), cy + U(1), cx - U(6), cy + U(3), hex(0x9C6420)); cv->drawLine(cx + U(5), cy + U(1), cx + U(10), cy + U(3), hex(0x9C6420)); }
+      break;
+    }
+    case VEGGIES: {
+      uint16_t stem = tint(0xB6DC9A, 0x8FB370, d, b), leaf = tint(0x55B865, 0x2B7A3A, d, b), lite = tint(0x86D890, 0x4FA35C, d, b);
+      cv->fillRect(cx - U(6), cy, max(2, U(6)), U(11), stem);
+      cv->fillCircle(cx - U(9), cy - U(2), U(6), leaf); cv->fillCircle(cx + U(3), cy - U(2), U(6), leaf); cv->fillCircle(cx - U(3), cy - U(8), U(6), leaf);
+      cv->fillCircle(cx - U(5), cy - U(9), max(1, U(2)), lite);
+      if (big) cv->fillCircle(cx - U(10), cy - U(4), U(2), lite);
+      cv->fillCircle(cx + U(10), cy + U(7), U(5), tint(0xFF9C3A, 0xDE7418, d, b));
+      if (big) { cv->drawCircle(cx + U(10), cy + U(7), U(3), tint(0xFFC98A, 0xF4A85C, d, b)); cv->fillCircle(cx + U(12), cy - U(5), U(4), tint(0xFF9C3A, 0xDE7418, d, b)); cv->drawCircle(cx + U(12), cy - U(5), U(2), tint(0xFFC98A, 0xF4A85C, d, b)); }
+      break;
+    }
+  }
+}
+
+void face(int x, int y, uint32_t skin, float p) {
+  if (p < 0.3f) x += (frameN / 2) % 2 ? 1 : -1;
+  cv->fillCircle(x, y, 9, C_INK);
+  cv->fillCircle(x, y, 8, p < 0.3f ? hex(mix32(skin, 0xD8301C, 0.35f)) : hex(skin));
+  cv->fillRect(x - 4, y - 3, 2, 3, C_INK); cv->fillRect(x + 3, y - 3, 2, 3, C_INK);
+  if (p > 0.6f) { cv->drawFastHLine(x - 2, y + 4, 5, C_INK); cv->drawPixel(x - 3, y + 3, C_INK); cv->drawPixel(x + 3, y + 3, C_INK); }
+  else if (p > 0.3f) cv->drawFastHLine(x - 3, y + 4, 7, C_INK);
+  else {
+    cv->drawFastHLine(x - 2, y + 3, 5, C_INK); cv->drawPixel(x - 3, y + 4, C_INK); cv->drawPixel(x + 3, y + 4, C_INK);
+    cv->drawLine(x - 5, y - 6, x - 2, y - 4, C_INK); cv->drawLine(x + 5, y - 6, x + 2, y - 4, C_INK);
+  }
+}
+
+// see-through puff: a checkerboard of dots, sparser as it fades
+void cloud(int cx, int cy, int r, int step, uint16_t c) {
+  for (int y = -r; y <= r; y++) for (int x = -r; x <= r; x++)
+    if (x * x + y * y <= r * r && ((cx + x) + (cy + y) * (step == 2 ? 1 : 2)) % step == 0) cv->drawPixel(cx + x, cy + y, c);
+}
+void drawPuffs() {
+  for (int i = 0; i < NPUFF; i++) {
+    Puff &p = puffs[i];
+    if (p.life <= 0) continue;
+    int age = p.full - p.life;
+    if (p.kind == 2) { int r = p.life > 8 ? 2 : 1; cv->fillRect((int)p.x - r / 2, (int)p.y - r / 2, r + 1, r + 1, C_GOLD); }
+    else cloud((int)p.x, (int)p.y, 2 + age / 8, p.life > p.full / 2 ? 2 : 3, p.kind ? hex(0x4A403B) : C_PAPER);
+  }
+}
+void flame(int x, int base, int hgt) {
+  cv->fillTriangle(x - 4, base, x + 4, base, x, base - hgt, hex(0xF07A1E));
+  cv->fillTriangle(x - 2, base, x + 2, base, x, base - hgt / 2, hex(0xFFD867));
+}
+
+void drawSodaBar() {
+  int slot, o = sodaOrder(slot);
+  bool on = o >= 0 || sodaFill > 0;
+  int x = SODA_X, y = SODA_Y, w = SODA_W, h = SODA_H;
+  cv->fillRoundRect(x, y, w, h, 7, on ? hex(0xF7FAFA) : hex(0xD5DCDA));
+  cv->drawRoundRect(x, y, w, h, 7, sodaPour ? C_GREEN : (on ? hex(0x2F6FD0) : hex(0x959DA4)));
+  if (on && !sodaPour && (frameN / 12) % 2) cv->drawRoundRect(x + 1, y + 1, w - 2, h - 2, 6, hex(0x2F6FD0));
+  uint32_t fl = FLAVORS[sodaFill > 0 || o < 0 ? sodaFlavor : orders[o].flavor];
+  // fountain head and cup
+  cv->fillRect(x + 9, y + 2, 24, 4, hex(0x6F777E));
+  cv->fillRect(x + 18, y + 5, 6, 3, hex(0x4A5157));
+  if (sodaPour) cv->fillRect(x + 19 + (frameN % 2), y + 8, 3, 22, hex(fl));
+  drawSoda(x + 21, y + 20, 11, fl, sodaFill);
+  if (sodaPour) cv->fillRect(x + 20, y + 8, 2, 4, hex(fl));
+  if (spillT > 0) for (int k = 0; k < 9; k++) cv->fillCircle(x + 6 + k * 4, y + h - 3 - (k * 7 + spillT) % 5, 2, hex(fl));
+  // pour gauge
+  int gx = x + 46, gy = y + 18, gw = w - 54, gh = 10;
+  cv->fillRect(gx, gy, gw, gh, hex(0xE1E7E5));
+  cv->fillRect(gx + (int)(gw * SODA_OK), gy, (int)(gw * (1 - SODA_OK)), gh, hex(0xF6D898));
+  cv->fillRect(gx + (int)(gw * SODA_GREEN), gy, (int)(gw * (SODA_LATE - SODA_GREEN)), gh, hex(0x7FC495));
+  cv->fillRect(gx, gy + 2, (int)(gw * sodaFill), gh - 4, hex(fl));
+  if (sodaFill > 0) cv->drawFastVLine(gx + (int)(gw * sodaFill), gy - 2, gh + 4, C_INK);
+  cv->drawRect(gx - 1, gy - 1, gw + 2, gh + 2, C_INK);
+  cv->setTextSize(1);
+  cv->setTextColor(on ? C_INK : C_MUTED);
+  cv->setCursor(gx, y + 6);
+  cv->print(sodaPour ? "LET GO IN GREEN" : (on ? "HOLD FOR SODA" : "SODA FOUNTAIN"));
 }
 
 void drawGame() {
@@ -393,18 +646,20 @@ void drawGame() {
     bool warn = p < 0.3f && (frameN / 10) % 2;
     cv->fillRoundRect(4, y, SW - 8, TICKET_H, 4, warn ? hex(0xFCE3DE) : C_PAPER);
     cv->fillRect(4, y, 4, TICKET_H, o.tag);
+    // PURPLE EDIT: a face with a mood, and a picture of everything in the order
+    face(19, y + 13, SKINS[o.skin], p);
     cv->setTextSize(1);
     cv->setTextColor(C_INK);
-    cv->setCursor(12, y + 3);
+    cv->setCursor(32, y + 2);
     cv->print(o.nameIdx == 255 ? "MADNESS BOWL" : ORDER_NAMES[o.nameIdx]);
     for (int j = 0; j < o.nNeeds; j++) {
       bool got = o.got & (1 << j);
-      int x = 12 + j * 38;
-      cv->setTextColor(got ? C_GREEN : C_MUTED);
-      cv->setCursor(x, y + 14);
-      char sn[6]; strncpy(sn, FOODS[o.needs[j]].name, 4); sn[4] = 0;
-      cv->print(sn);
-      if (got) cv->drawFastHLine(x, y + 18, 24, C_GREEN);
+      int x = 41 + j * 27, iy = y + 18;
+      gFade = got ? 0 : 0.45f;
+      if (o.needs[j] == SODA) { drawSoda(x, iy, 7, FLAVORS[o.flavor], 0.85f); sodaLid(x, iy, 7); }
+      else drawFood(x, iy, o.needs[j], 1, 0, 9);
+      gFade = 0;
+      if (got) { cv->fillCircle(x + 9, iy + 2, 4, C_GREEN); cv->drawLine(x + 7, iy + 2, x + 8, iy + 4, C_PAPER); cv->drawLine(x + 8, iy + 4, x + 11, iy, C_PAPER); }
     }
     cv->fillRect(8, y + TICKET_H - 4, (int)((SW - 16) * p), 3, p < 0.3f ? C_RED : (p < 0.6f ? C_GOLD : C_GREEN));
   }
@@ -413,23 +668,28 @@ void drawGame() {
     int x, y, w, h; grillRect(i, x, y, w, h);
     Grill &g = grills[i];
     if (g.shake > 0) x += (frameN % 2) ? 2 : -2;
-    uint16_t face = g.status == G_BURNT ? hex(0x4A403B) : (g.status == G_READY ? hex(0xD9EDDF) : C_STEEL);
-    cv->fillRoundRect(x, y, w, h, 8, face);
-    cv->drawRoundRect(x, y, w, h, 8, g.status == G_READY ? C_GREEN : (g.status == G_BURNT ? C_INK : hex(0x959DA4)));
-    for (int k = 1; k < 4; k++) cv->drawFastHLine(x + 6, y + k * h / 4, w - 12, g.status == G_BURNT ? hex(0x3A322E) : hex(0xB3BAC0));
-    int cx = x + w / 2, cy = y + h / 2 - 4;
+    // PURPLE EDIT: brushed steel, a grate, and flames under anything cooking
+    bool hot = g.status == G_COOKING || g.status == G_READY;
+    if (g.status == G_READY && (frameN / 6) % 2) cv->fillRoundRect(x - 3, y - 3, w + 6, h + 6, 10, hex(0x9BD6AC));
+    cv->fillRoundRect(x, y, w, h, 8, g.status == G_BURNT ? hex(0x4A403B) : (g.status == G_READY ? hex(0xD9EDDF) : hex(0xBCC4CA)));
+    if (g.status == G_EMPTY || g.status == G_COOKING) for (int k = 0; k < h / 3; k += 3) cv->drawFastHLine(x + 5, y + 4 + k, w - 10, hex(mix32(0xE6EBEE, 0xBCC4CA, k * 3.0f / h)));
+    for (int k = x + 9; k < x + w - 4; k += 9) cv->drawFastVLine(k, y + 3, h - 6, g.status == G_BURNT ? hex(0x322A26) : (hot && ((k + frameN / 4) % 3) ? hex(0xE8A56A) : hex(0x98A1A8)));
+    cv->drawRoundRect(x, y, w, h, 8, g.status == G_READY ? C_GREEN : (g.status == G_BURNT ? C_INK : hex(0x6F777E)));
+    if (g.status == G_READY) cv->drawRoundRect(x + 1, y + 1, w - 2, h - 2, 7, C_GREEN);
+    int cx = x + w / 2, cy = y + h / 2 - 5;
     if (g.status == G_EMPTY) {
+      for (int k = -1; k <= 1; k++) flame(cx + k * 8, cy + 8, (k ? 11 : 16) + (frameN / 4 + k + i) % 3);
       cv->setTextSize(1);
-      cv->setTextColor(C_MUTED);
-      cv->setCursor(cx - 21, cy - 4);
-      cv->print("TAP TO");
-      cv->setCursor(cx - 12, cy + 6);
-      cv->print("COOK");
+      cv->setTextColor(C_INK);
+      cv->setCursor(cx - 33, y + h - 14);
+      cv->print("TAP TO COOK");
       continue;
     }
+    if (hot) for (int k = 0; k < 7; k++) flame(x + 9 + k * (w - 18) / 6, y + h - 2, 9 + (frameN / 3 + k * 5) % 6);
     const Food &f = FOODS[g.food];
     float total = f.cook + f.window;
-    int r = min(w, h) / 2 - 8;
+    int r = min(w, h) / 2 - 7;
+    cv->fillCircle(cx, cy, r, g.status == G_BURNT ? hex(0x3A322E) : hex(0xF2F5F5));
     // doneness ring: gray track, green perfect zone, gold late zone, progress on top
     cv->drawCircle(cx, cy, r, hex(0x9AA3AA));
     float a0 = 270;
@@ -444,15 +704,19 @@ void drawGame() {
     seg(f.cook + f.window * PERFECT, total, hex(0xF0C878));
     float tt = min(g.t, total);
     if (tt > 0.02f) seg(0, tt, g.status == G_BURNT ? C_INK : (g.status == G_READY ? (g.t <= f.cook + f.window * PERFECT ? C_GREEN : C_GOLD) : C_GOLD));
-    drawFood(cx, cy, g.food, min(1.0f, g.t / f.cook), g.status == G_BURNT ? 1.0f : 0, r / 2);
+    drawFood(cx, cy, g.food, min(1.0f, g.t / f.cook), g.status == G_BURNT ? 1.0f : 0, r * 2 / 3);
     cv->setTextSize(1);
-    cv->setTextColor(g.status == G_BURNT ? C_PAPER : C_INK);
     const char *lab = g.status == G_BURNT ? "SCRAPE" : (g.status == G_READY ? "PULL" : f.name);
-    cv->setCursor(cx - strlen(lab) * 3, y + h - 12);
+    int lw = strlen(lab) * 6;
+    cv->fillRoundRect(cx - lw / 2 - 4, y + h - 13, lw + 8, 11, 4, g.status == G_READY ? C_GREEN : (g.status == G_BURNT ? C_RED : C_PAPER));
+    cv->setTextColor(g.status == G_COOKING ? C_INK : C_PAPER);
+    cv->setCursor(cx - lw / 2, y + h - 11);
     cv->print(lab);
   }
+  drawSodaBar();
+  drawPuffs();
   for (int i = 0; i < 6; i++) if (floats[i].life > 0) { cv->setTextSize(1); cv->setTextColor(floats[i].c); cv->setCursor((int)floats[i].x, (int)floats[i].y); cv->print(floats[i].t); }
-  if (toastT > 0) textC(toast, SH - 11, 1, C_INK);
+  if (toastT > 0) textC(toast, SH - 10, 1, C_INK);
 }
 
 Btn bMenu = { 112, 28, 56, 22 };
@@ -477,13 +741,18 @@ void drawTitle() {
   textC("MAD", 86, 5, C_RED);
   textC("NESS", 128, 4, C_INK);
   float t = fmodf(frameN / 60.0f, 7.0f);
-  drawFood(SW / 2, 186, STEAK, min(1.0f, t / 5.0f), t > 6.2f ? 1.0f : 0, 16);
+  float cooked = min(1.0f, t / 5.0f), burnt = t > 6.2f ? 1.0f : 0;
+  drawFood(SW / 2, 186, STEAK, cooked, burnt, 18);
+  drawFood(34, 186, TOFU, cooked, burnt, 16);
+  drawSoda(SW - 34, 186, 15, FLAVORS[(frameN / 420) % 3], min(0.88f, t / 5.0f));
+  sodaLid(SW - 34, 186, 15);
   char b[32];
   snprintf(b, sizeof(b), "BEST %lu", (unsigned long)scores.best());
   textC(b, 212, 1, C_INK);
   if ((millis() / 500) % 2) textC("TAP TO OPEN THE KITCHEN", 230, 1, C_INK);
   textC("TAP A GRILL TO COOK", 260, 1, C_MUTED);
   textC("TAP AGAIN IN THE GREEN", 274, 1, C_MUTED);
+  textC("HOLD THE SODA TO POUR", 288, 1, C_MUTED);
 }
 
 void drawResults() {
@@ -575,6 +844,8 @@ void loop() {
     drawTitle();
   } else if (state == 1) {
     if (tap) for (int i = 0; i < 4; i++) { int x, y, w, h; grillRect(i, x, y, w, h); if (touchX >= x && touchX < x + w && touchY >= y && touchY < y + h) tapGrill(i); }
+    if (tap && touchY >= SODA_Y - 2) sodaPress();
+    if (sodaPour && !touchDown) sodaRelease();
     update(dt);
     drawGame();
   } else {
