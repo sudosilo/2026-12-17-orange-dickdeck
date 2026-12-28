@@ -255,6 +255,9 @@ int segIndex(float z) { int i = (int)floorf(z / SEG_LEN) % NSEG; return i < 0 ? 
 float pos, speed, playerX, timeLeft, lean;
 uint32_t distM, passes, score, frameN;
 int checkpointSeg, crashT, bumpT, bannerT;
+// PURPLE EDIT: line sitting. Hold one line too long and the next rider ahead closes it.
+float distF, lineX, lineT, blockCd, blockX, blockLeft;
+int blocker = -1;
 char banner[24];
 int newRank = -1;
 uint8_t state = 0;   // 0 title, 1 riding, 2 results
@@ -267,6 +270,7 @@ void newRace() {
   pos = 0; speed = 0; playerX = 0; lean = 0; timeLeft = 45; distM = 0; passes = 0; score = 0; frameN = 0;
   crashT = 0; bumpT = 0; bannerT = 0; newRank = -1;
   checkpointSeg = CHECK_EVERY;
+  distF = 0; lineX = 0; lineT = 0; blockCd = 0; blockX = 0; blockLeft = 0; blocker = -1;
   for (int i = 0; i < NRIDER; i++) {
     riders[i].z = 1500 + i * 2600 + frand(0, 1200);
     riders[i].x = frand(-0.7f, 0.7f);
@@ -318,18 +322,38 @@ void update(float dt) {
   if (bumpT > 0) bumpT--;
 
   pos += speed * dt;
-  distM += (uint32_t)(speed * dt / 185.0f);
+  distF += speed * dt / 185.0f;   // PURPLE EDIT: keep the fraction, rounding every frame was losing about half the distance
+  distM = (uint32_t)distF;
+
+  if (crashT > 0 || ratio < 0.4f) lineT = 0;
+  else if (fabsf(playerX - lineX) < 0.18f) lineT += dt;
+  else { lineX = playerX; lineT = max(0.0f, lineT - 1.0f); }
+  blockCd -= dt;
+  if (blocker >= 0) {
+    blockLeft -= dt;
+    if (blockLeft <= 0 || riders[blocker].z - pos < PLAYER_Z) blocker = -1;
+  } else if (lineT > 3.0f && blockCd <= 0) {
+    float best = 9000;
+    for (int i = 0; i < NRIDER; i++) {
+      float ahead = riders[i].z - pos - PLAYER_Z;
+      if (ahead > 1800 && ahead < best && riders[i].speed < speed * 0.92f) { best = ahead; blocker = i; }
+    }
+    if (blocker >= 0) { blockX = constrain(playerX, -1.0f, 1.0f); blockLeft = 4; blockCd = 5; setBanner("MOVE OVER"); }
+  }
 
   // riders: keep their line, ease around each other, get passed
   for (int i = 0; i < NRIDER; i++) {
     Rider &r = riders[i];
     r.z += r.speed * dt;
+    if (i == blocker) r.x += constrain(blockX - r.x, -0.7f * dt, 0.7f * dt);
     float dz = r.z - pos;
     if (!r.passed && dz < PLAYER_Z - 50) { r.passed = true; passes++; }
     // contact: same stretch of road, side by side
-    if (crashT == 0 && fabsf(dz - PLAYER_Z) < SEG_LEN * 0.6f && fabsf(r.x - playerX) < 0.32f) {
+    // a faster rider coming up from behind goes around you, only the one you run into counts
+    if (crashT == 0 && speed > r.speed && fabsf(dz - PLAYER_Z) < SEG_LEN * 0.6f && fabsf(r.x - playerX) < 0.32f) {
       if (bumpT == 0) setBanner("BUMP");
       bumpT = 20;
+      if (i == blocker) blocker = -1;
       speed = min(speed, r.speed * 0.8f);
       pos = r.z - PLAYER_Z - SEG_LEN * 0.7f;
     }
@@ -412,7 +436,9 @@ void drawRoad() {
   long absSeg = (long)floorf(pos / SEG_LEN);
   float basePercent = (pos - absSeg * SEG_LEN) / SEG_LEN;
   Seg &pSeg = segs[segIndex(pos + PLAYER_Z)];
-  float camY = pSeg.y + CAM_H;
+  // PURPLE EDIT: slide between road heights, stepping a whole segment at a time made the camera hop on hills
+  float pPct = (pos + PLAYER_Z) / SEG_LEN; pPct -= floorf(pPct);
+  float camY = pSeg.y + (segs[segIndex(pos + PLAYER_Z + SEG_LEN)].y - pSeg.y) * pPct + CAM_H;
   float camX = playerX * ROAD_W;
   float maxY = H;
   float x = 0, dx = -(segs[base].curve * basePercent);
@@ -490,7 +516,7 @@ void drawHud() {
   int bar = (int)(speed / MAX_SPEED * 60);
   cv->drawRect(4, 24, 62, 5, C_EDGE);
   cv->fillRect(5, 25, bar, 3, C_ORANGE);
-  if (bannerT > 0) textC(banner, 40, 2, strcmp(banner, "CRASH") == 0 || strcmp(banner, "BUMP") == 0 ? C_RED : C_ORANGE);
+  if (bannerT > 0) textC(banner, 40, 2, strcmp(banner, "CRASH") == 0 || strcmp(banner, "BUMP") == 0 || strcmp(banner, "MOVE OVER") == 0 ? C_RED : C_ORANGE);
 }
 
 struct Btn;
