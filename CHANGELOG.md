@@ -1,3 +1,5 @@
+2026-12-30, v2026.12.30. Added Dick Print, business cards on the spot. Pick a card on the deck and a Kodak Mini 2 Retro prints it over Bluetooth, with no phone and no Kodak app. A new page loads the cards over USB. It runs in the big slot, or on a touch board by itself.
+
 2026-12-28, v2026.12.28. FAIRING Mini playability pass. Hold one line for three seconds and the next rider closes it. Hills no longer make the camera hop. Faster riders from behind go around you. Distance was losing about half of itself to rounding, so scores now run higher.
 
 2026-12-24, v2026.12.24. Added Termbeat, a wall of fake terminals that all type on the same beat, synced over ESP-NOW. The site has a page for the Termbeat wall.

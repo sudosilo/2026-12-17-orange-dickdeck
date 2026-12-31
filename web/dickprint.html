@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<!-- PURPLE EDIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="only light">
+<title>Dick Print</title>
+<style>
+  :root { color-scheme: only light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff8f0; color: #1e1e28; font: 16px/1.5 system-ui, sans-serif; }
+  header { padding: 28px 20px 18px; text-align: center; border-bottom: 3px solid #ffaa3c; background: #fff; }
+  h1 { font: 44px/1 monospace; letter-spacing: 4px; margin: 0; font-weight: normal; }
+  h1 span { color: #e84828; }
+  .tag { margin: 8px 0 0; color: #786e6e; letter-spacing: 2px; font-size: 13px; }
+  main { max-width: 560px; margin: 0 auto; padding: 18px 18px 180px; }
+  section { background: #fff; border: 2px solid #ebdccd; border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  h2 { margin: 0 0 10px; font-size: 18px; font-weight: normal; color: #e84828; letter-spacing: 1px; }
+  p { margin: 0 0 10px; }
+  .soft { color: #786e6e; font-size: 14px; }
+  button { font: inherit; min-height: 48px; padding: 10px 18px; border-radius: 10px; border: 2px solid #e84828; background: #e84828; color: #fff; cursor: pointer; }
+  button.lite, a.lite { background: #fff; color: #e84828; }
+  a.lite { display: inline-block; padding: 12px 20px; border-radius: 10px; border: 2px solid #e84828; text-decoration: none; }
+  button:disabled { opacity: 0.5; }
+  input[type=text] { font: inherit; width: 100%; padding: 10px; border-radius: 10px; border: 2px solid #ebdccd; background: #fff; color: #1e1e28; }
+  input[type=range] { width: 100%; accent-color: #e84828; }
+  .item { border-top: 2px solid #ebdccd; padding: 14px 0; }
+  .item canvas { display: block; width: 100%; max-width: 340px; margin: 0 auto 10px; border: 1px solid #ebdccd; border-radius: 6px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+  .on { display: flex; gap: 10px; align-items: center; justify-content: space-between; border-top: 2px solid #ebdccd; padding: 10px 0; }
+  .bar { height: 10px; background: #f3e6da; border-radius: 6px; overflow: hidden; margin-top: 12px; display: none; }
+  .bar i { display: block; height: 100%; width: 0; background: #e84828; }
+  #log { margin-top: 10px; min-height: 24px; color: #786e6e; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span>DICK</span> PRINT</h1>
+  <p class="tag">BUSINESS CARDS, WHILE THEY WAIT</p>
+</header>
+<main>
+  <section>
+    <h2>Your cards</h2>
+    <p>Pick pictures of your business cards. Sideways cards get turned to fit the paper by themselves.</p>
+    <button id="pick">PICK CARDS</button>
+    <input id="file" type="file" accept="image/*" multiple hidden>
+    <div id="items"></div>
+    <div id="pinkBox" hidden>
+      <label for="pink">Take the pink out</label>
+      <input id="pink" type="range" min="0" max="100" value="35">
+      <p class="soft">The printer leans a little pink. Slide right if the cards come out pink, left if they come out green, then send them again.</p>
+    </div>
+  </section>
+  <section>
+    <h2>Send them to the deck</h2>
+    <p>Open Dick Print on the deck, plug in the USB cable, then press SEND. No BOOT steps for this one.</p>
+    <div class="row"><button id="send">SEND</button><button id="look" class="lite">SHOW WHAT IS ON IT</button></div>
+    <div class="bar" id="bar"><i></i></div>
+    <div id="log" role="status"></div>
+    <div id="have"></div>
+  </section>
+  <section>
+    <h2>Put Dick Print on a deck</h2>
+    <p>It is in the games list on the Dick Deck page. The same page can also put it on a touch board all by itself.</p>
+    <a class="lite" href="./#dickprint">GO THERE</a>
+  </section>
+</main>
+<script type="module">
+  import { readPicture, drawCard, makeCard, cleanName, crc32, W, H } from "./dickprint.js";
+  const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const within = (p, ms) => Promise.race([p, sleep(ms)]);
+  const show = (t, p) => { $("log").textContent = t; $("bar").style.display = p == null ? "none" : "block"; $("bar").firstElementChild.style.width = Math.round((p || 0) * 100) + "%"; };
+  const items = [];
+
+  // ---------- picking ----------
+  $("pick").onclick = () => $("file").click();
+  $("file").onchange = async () => {
+    const files = [...$("file").files];
+    $("file").value = "";
+    for (const f of files) {
+      try { addItem(await readPicture(f), cleanName(f.name)); } catch (e) { show(e.message + "."); }
+    }
+  };
+  function addItem(img, name) {
+    const it = { img, name, fill: false }, el = document.createElement("div");
+    el.className = "item";
+    el.innerHTML = '<canvas></canvas><input type="text" maxlength="24" aria-label="Card name" autocomplete="off" spellcheck="false"><div class="row"><button class="lite f"></button><button class="lite r">REMOVE</button></div>';
+    const cv = el.querySelector("canvas"), box = el.querySelector("input"), f = el.querySelector(".f");
+    const paint = () => {
+      const c = drawCard(img, it), wide = img.naturalWidth > img.naturalHeight, x = cv.getContext("2d");
+      cv.width = wide ? H / 2 : W / 2; cv.height = wide ? W / 2 : H / 2;
+      if (wide) { x.translate(0, cv.height); x.rotate(-Math.PI / 2); }
+      x.drawImage(c, 0, 0, W / 2, H / 2);
+      f.textContent = it.fill ? "SHOW THE WHOLE CARD" : "FILL THE PAPER";
+    };
+    let n = name, k = 2;
+    while (items.some((o) => o.name.toLowerCase() === n.toLowerCase())) n = name.slice(0, 21) + " " + k++;
+    it.name = box.value = n;
+    box.onchange = () => { it.name = box.value = cleanName(box.value + "."); };
+    f.onclick = () => { it.fill = !it.fill; paint(); };
+    el.querySelector(".r").onclick = () => { items.splice(items.indexOf(it), 1); el.remove(); $("pinkBox").hidden = !items.length; };
+    items.push(it); paint();
+    $("items").append(el); $("pinkBox").hidden = false;
+  }
+
+  // ---------- the deck, over USB ----------
+  // Android browsers only list Bluetooth serial ports, so USB boards go through WebUSB there
+  if ("usb" in navigator && (/Android/i.test(navigator.userAgent) || !("serial" in navigator))) {
+    try { const m = await import("https://cdn.jsdelivr.net/npm/web-serial-polyfill@1.0.15/dist/serial.js"); Object.defineProperty(navigator, "serial", { value: m.serial, configurable: true }); } catch (e) {}
+  }
+  let busy = false;
+  async function talk(job) {
+    if (busy) return;
+    if (!("serial" in navigator)) { show("This browser cannot reach USB. Open this page in Brave or Edge."); return; }
+    let port;
+    try { port = await navigator.serial.requestPort(); } catch (e) { show("No deck picked."); return; }
+    busy = true;
+    document.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    let reader, writer, text = "", waiting = null;
+    try {
+      await port.open({ baudRate: 115200, bufferSize: 4096 });
+      writer = port.writable.getWriter(); reader = port.readable.getReader();
+      const dec = new TextDecoder(), enc = new TextEncoder();
+      const line = async (ms) => {
+        const end = Date.now() + ms;
+        for (;;) {
+          const i = text.indexOf("\n");
+          if (i >= 0) { const l = text.slice(0, i).trim(); text = text.slice(i + 1); if (l) return l; continue; }
+          if (Date.now() >= end) throw new Error("the deck stopped answering. Open Dick Print on it and try again");
+          waiting = waiting || reader.read();
+          const r = await Promise.race([waiting, sleep(Math.max(20, end - Date.now())).then(() => null)]);
+          if (!r) continue;
+          waiting = null;
+          if (r.done) throw new Error("the cable came loose");
+          text += dec.decode(r.value, { stream: true });
+        }
+      };
+      const say = (t) => writer.write(enc.encode(t + "\n"));
+      const until = async (re, ms) => { for (;;) { const l = await line(ms); if (l.startsWith("NO ")) throw new Error(l.slice(3)); const m = re.exec(l); if (m) return m; } };
+      show("Talking to the deck.");
+      let hi = null;
+      for (let go = 0; go < 4 && !hi; go++) { await say((go ? "" : "\n") + "HELLO"); try { hi = await until(/^DICKPRINT READY (\d+) (\w+)/, 1800); } catch (e) { if (go === 3) throw e; } }
+      if (hi[2] === "NONE") throw new Error("there is no memory card in the deck");
+      await job({ say, until, line, raw: (u) => writer.write(u) });
+    } catch (e) { show("Stopped: " + (e && e.message ? e.message : e) + "."); }
+    finally {
+      try { if (reader) { await within(reader.cancel(), 1000); reader.releaseLock(); } } catch (e) {}
+      try { if (writer) writer.releaseLock(); } catch (e) {}
+      try { await within(port.close(), 2000); } catch (e) {}
+      busy = false;
+      document.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+    }
+  }
+  async function list(d) {
+    await d.say("LIST");
+    const names = [];
+    for (;;) { const m = await d.until(/^(?:CARD \d+ (.+)|END)$/, 5000); if (m[1] === undefined) break; names.push(m[1]); }
+    $("have").replaceChildren(...names.map((n) => {
+      const el = document.createElement("div"), b = document.createElement("button");
+      el.className = "on"; el.append(n, b); b.className = "lite"; b.textContent = "DELETE";
+      b.onclick = () => talk(async (d2) => { await d2.say("DEL " + n); await d2.until(/^GONE /, 5000); await list(d2); show(n + " is off the deck."); });
+      return el;
+    }));
+    return names.length;
+  }
+  $("look").onclick = () => talk(async (d) => { const n = await list(d); show(n ? n + (n === 1 ? " card" : " cards") + " on the deck." : "No cards on the deck yet."); });
+  $("send").onclick = () => {
+    if (!items.length) { show("Pick a card first."); return; }
+    talk(async (d) => {
+      for (let k = 0; k < items.length; k++) {
+        const it = items[k], tell = (p) => show("Sending " + it.name + ", " + Math.round(p * 100) + "%.", (k + p) / items.length);
+        tell(0);
+        const c = await makeCard(it.img, { fill: it.fill, pink: +$("pink").value });
+        const all = new Uint8Array(c.jpg.length + c.pic.length); all.set(c.jpg); all.set(c.pic, c.jpg.length);
+        await d.say(`PUT ${c.jpg.length} ${c.pic.length} ${crc32(all).toString(16)} ${it.name}`);
+        await d.until(/^GO$/, 8000);
+        for (let at = 0; at < all.length;) {
+          const n = Math.min(1024, all.length - at);
+          await d.raw(all.slice(at, at + n)); at += n;
+          await d.until(new RegExp("^\\+" + at + "$"), 8000);
+          tell(at / all.length);
+        }
+        await d.until(/^SAVED /, 10000);
+      }
+      const n = await list(d);
+      show((items.length === 1 ? "Sent." : "All sent.") + " Swipe to a card on the deck and tap PRINT. It holds " + n + " now.");
+    });
+  };
+</script>
+</body>
+</html>

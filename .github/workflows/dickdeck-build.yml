@@ -285,6 +285,16 @@ jobs:
             games/termbeat
           ls -la build-tbscreen
 
+      # PURPLE EDIT: one build does both jobs, the big slot and a touch board of its own
+      - name: Compile Dick Print for the big slot
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=1572864 \
+            --output-dir build-dp \
+            games/dickprint
+          test "$(stat -c %s build-dp/dickprint.ino.bin)" -le 1572864
+
       - name: Check the partition table has the menu and game slots
         run: |
           GEN=$(find ~/.arduino15 -name gen_esp32part.py | head -1)
@@ -336,6 +346,11 @@ jobs:
           cp build-tbscreen/termbeat.ino.bootloader.bin site/termbeatscreen/bootloader.bin
           cp build-tbscreen/termbeat.ino.partitions.bin site/termbeatscreen/partitions.bin
           cp build-tbscreen/termbeat.ino.bin site/termbeatscreen/app.bin
+          cp build-dp/dickprint.ino.bin site/games/dickprint.bin
+          mkdir -p site/dickprintboard
+          cp build-dp/dickprint.ino.bootloader.bin site/dickprintboard/bootloader.bin
+          cp build-dp/dickprint.ino.partitions.bin site/dickprintboard/partitions.bin
+          cp build-dp/dickprint.ino.bin site/dickprintboard/app.bin
           cp 2026-12-20-green-easy-mellow-v1.apk site/
           mkdir -p site/mellow-loops && cp android/easymellow/assets/*.wav site/mellow-loops/
           cp web/* site/

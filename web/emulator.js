@@ -66,7 +66,7 @@ class Card {
       case 0: return 1;
       case 1: return a === "/" || this.files.has("/sd" + a) ? 1 : 0;
       case 2: {
-        if (b[0] === "w") this.files.set(a, { size: 0, head: new Uint8Array(SECTOR) });
+        if (b[0] === "w") this.files.set(a, { size: 0, head: new Uint8Array(SECTOR), whole: a.includes("/cards/") });  // PURPLE EDIT: Dick Print cards are kept whole
         const file = this.files.get(a);
         if (!file) return -1;
         this.open.set(this.next, { file, at: 0 });
@@ -76,13 +76,14 @@ class Card {
         if (!f) return 0;
         const k = Math.max(0, Math.min(n, f.file.size - f.at)), out = buf(k);
         out.fill(0);
-        if (f.at < SECTOR) out.set(f.file.head.subarray(f.at, Math.min(SECTOR, f.at + k)));
+        if (f.at < f.file.head.length) out.set(f.file.head.subarray(f.at, Math.min(f.file.head.length, f.at + k)));
         f.at += k;
         return k;
       }
       case 4: {
         if (!f) return 0;
-        if (f.at < SECTOR) f.file.head.set(buf(n).subarray(0, SECTOR - f.at), f.at);
+        if (f.file.whole && f.at + n > f.file.head.length) { const big = new Uint8Array((f.at + n) * 2); big.set(f.file.head); f.file.head = big; }
+        if (f.at < f.file.head.length) f.file.head.set(buf(n).subarray(0, f.file.head.length - f.at), f.at);
         f.at += n; f.file.size = Math.max(f.file.size, f.at);
         return n;
       }

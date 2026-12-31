@@ -1,0 +1,8 @@
+# Dick Print on its own, 8MB touch board with no Dick Deck menu: the app, and the rest of the chip for cards
+# The deck build ignores this file, there the app sits in the big slot and the cards sit on the memory card
+# Name,   Type, SubType,  Offset,   Size
+nvs,      data, nvs,      0x9000,   0x5000
+otadata,  data, ota,      0xe000,   0x2000
+factory,  app,  factory,  0x10000,  0x180000
+cards,    data, spiffs,   0x190000, 0x660000
+coredump, data, coredump, 0x7F0000, 0x10000

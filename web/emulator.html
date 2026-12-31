@@ -42,8 +42,10 @@
     <button id="reset">RESET</button>
     <button id="card">Pull the card out</button>
     <button id="video" hidden>PICK VIDEO</button>
+    <button id="addcard" hidden>ADD A CARD</button>
   </div>
   <input id="file" type="file" accept="video/*,.webm,.mp4,.mkv" hidden>
+  <input id="cardfile" type="file" accept="image/*" multiple hidden>
 </main>
 <script type="module">
   import { Deck, Mellow } from "./emulator.js";
@@ -72,10 +74,12 @@
     side = !!(g && g.side); fit();
     $("stage").style.background = "";
     $("video").hidden = !(g && g.id === "badapple");
+    $("addcard").hidden = !(g && g.id === "dickprint");
     if (mellow) { mellow.close(); mellow = null; }
     if (g && g.id === "easymellow") mellow = new Mellow();
     say(!g ? "" : g.id === "badapple" && !deck.clip ? "Bad Apple needs a video. Press PICK VIDEO."
       : g.id === "airhunt" ? "The radios here hear a made up neighborhood." : g.id === "roomglow" ? "Press ADD LIGHTS, then PAIR, and three pretend bulbs join. This page is the room."
+      : g.id === "dickprint" ? "Press ADD A CARD. The printer in here is pretend."
       : g.id === "keyring" ? "There is no Wi-Fi in here, so no keys can be checked." : g.id === "roadsense" ? "Road Sense needs Tilt with my phone turned on." : "");
   }
   const games = await (await fetch("emulator/games.json", { cache: "no-cache" })).json();
@@ -164,6 +168,26 @@
   $("reset").onclick = () => deck.reset();
   $("card").onclick = () => { deck.card.in = !deck.card.in; $("card").textContent = deck.card.in ? "Pull the card out" : "Put the card in"; };
   addEventListener("pagehide", () => deck.flash.now());
+
+  // ---------- PURPLE EDIT: Dick Print's cards ----------
+  $("addcard").onclick = () => $("cardfile").click();
+  $("cardfile").onchange = async () => {
+    const files = [...$("cardfile").files];
+    $("cardfile").value = "";
+    if (!files.length) return;
+    try {
+      const dp = await import("./dickprint.js");
+      for (const f of files) {
+        const c = await dp.makeCard(await dp.readPicture(f), { pink: 0 }), at = "/sd/cards/" + dp.cleanName(f.name);
+        deck.card.files.set(at + ".jpg", { size: c.jpg.length, head: c.jpg, whole: true });
+        deck.card.files.set(at + ".pic", { size: c.pic.length, head: c.pic, whole: true });
+      }
+      const slot = [...Array(12).keys()].find((i) => (deck.slotGame(i) || {}).id === "dickprint");
+      if (slot !== undefined) deck.boot = slot;
+      await deck.reset();
+      say("Swipe to a card and tap PRINT. The printer in here is pretend.");
+    } catch (e) { say("Card stopped: " + (e && e.message ? e.message : e) + "."); }
+  };
 
   // ---------- Bad Apple's video ----------
   $("video").onclick = () => $("file").click();

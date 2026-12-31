@@ -94,6 +94,17 @@
     <a href="2026-12-21-green-easy-mellow-sim-v1.html" style="display:inline-block;margin-left:8px;padding:12px 20px;border-radius:10px;border:2px solid #e84828;background:#fff;color:#e84828;text-decoration:none">TRY IT HERE</a>
   </div>
 
+  <!-- PURPLE EDIT: business cards, printed on the spot -->
+  <div class="card" id="dickprint">
+    <h2>Dick Print</h2>
+    <p>Prints your business card on a Kodak Mini 2 Retro while the person waits. Send Dick Print to the deck from the games list, open it there, then load your cards.</p>
+    <a href="dickprint.html" style="display:inline-block;padding:12px 20px;border-radius:10px;border:2px solid #e84828;background:#e84828;color:#fff;text-decoration:none">LOAD CARDS</a>
+    <p style="margin-top:16px">Or make a touch board into a card printer and nothing else. Do the BOOT steps, then press INSTALL BY ITSELF. It replaces everything on that board, and the cards live in the chip with no memory card.</p>
+    <button id="dpBtn">INSTALL BY ITSELF</button>
+    <div class="bar" id="dpBar"><i></i></div>
+    <div class="log" id="dpLog"></div>
+  </div>
+
   <!-- ORANGE PHONE EDIT: the boards without touch -->
   <div class="card">
     <h2>Fold Wall screens</h2>
@@ -183,6 +194,8 @@
     { name: "Fold Wall", letter: "W", color: "#0088c2", url: "games/foldwall.bin", blurb: "One sheet of folded paper across a whole wall of screens. Spin, tilt, stretch, shrink and fold it from this deck and every screen moves with it. Put the wall screen program on the other boards below. Goes in the big slot." },
     // ORANGE PHONE EDIT
     { name: "Termbeat", letter: "T", color: "#2b5d4e", url: "games/termbeat.bin", blurb: "A wall of fake terminals that all type on the same beat. Every deck picks its own skin. Tap the beat on any deck, or let a song from the Termbeat page drive it over the USB-C cable. Goes in the big slot." },
+    // PURPLE EDIT
+    { name: "Dick Print", letter: "D", color: "#ffaa3c", url: "games/dickprint.bin", blurb: "Business cards on the spot. Pick one, tap PRINT, and a Kodak Mini 2 Retro prints it over Bluetooth with no phone. Load your cards from the Dick Print page below. Needs a memory card. Goes in the big slot." },
     // GREEN PHONE EDIT: the video is picked here, packed in this browser and goes to the deck inside the player
     { name: "Bad Apple", letter: "B", color: "#d8282f", url: "games/badapple.bin", video: true, blurb: "The black and white shadow video, held sideways. No speaker, so it plays silent. Pick the video file from this phone or computer first. Goes in the big slot." }
   ];
@@ -316,7 +329,7 @@
   };
 
   // ORANGE PHONE EDIT: the whole program for a 4MB board with no touch
-  function screenInstaller(btn, bar, log, folder, name) {
+  function screenInstaller(btn, bar, log, folder, name, after) {
     $(btn).onclick = async () => {
       const show = shower(bar, log);
       try {
@@ -324,7 +337,7 @@
         const files = [];
         for (const [url, address] of [[folder + "/bootloader.bin", 0x0], [folder + "/partitions.bin", 0x8000], ["dickdeck-boot-app0.bin", 0xe000], [folder + "/app.bin", 0x10000]]) files.push({ address, data: await getBin(url) });
         await writeDeck(files, show);
-        show(name + " is on that screen. Plug in the next one.", null);
+        show(name + " is on that " + (after || "screen. Plug in the next one."), null);
       } catch (e) {
         show("Install stopped: " + (e && e.message ? e.message : e) + ".", null);
       }
@@ -332,6 +345,7 @@
   }
   screenInstaller("foldBtn", "foldBar", "foldLog", "foldscreen", "Fold Wall");
   screenInstaller("tbBtn", "tbBar", "tbLog", "termbeatscreen", "Termbeat");
+  screenInstaller("dpBtn", "dpBar", "dpLog", "dickprintboard", "Dick Print", "board. Now press LOAD CARDS.");
 
   // GREEN PHONE EDIT: picks a video file and packs it into the player, ready for SEND TO DECK
   function videoPicker(g, row) {
