@@ -6,6 +6,6 @@ A web page installs the deck system over USB, then sends games to the deck one a
 
 Live at sudosilo.github.io/2026-12-17-orange-dickdeck/
 
-Latest change. 2026-12-24, v2026.12.24. Added Termbeat, a wall of fake terminals that all type on the same beat, synced over ESP-NOW. The site has a page for the Termbeat wall.
+Latest change. 2026-12-30, v2026.12.30. Added Dick Print, business cards on the spot. Pick a card on the deck and a Kodak Mini 2 Retro prints it over Bluetooth, with no phone and no Kodak app. A new page loads the cards over USB. It runs in the big slot, or on a touch board by itself.
 
 See CHANGELOG.md for the full history.

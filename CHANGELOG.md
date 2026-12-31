@@ -2,6 +2,8 @@
 
 2026-12-28, v2026.12.28. FAIRING Mini playability pass. Hold one line for three seconds and the next rider closes it. Hills no longer make the camera hop. Faster riders from behind go around you. Distance was losing about half of itself to rounding, so scores now run higher.
 
+2026-12-26, v2026.12.26. The Madness game gets a soda fountain, new food art, customer faces, flames, and steam.
+
 2026-12-24, v2026.12.24. Added Termbeat, a wall of fake terminals that all type on the same beat, synced over ESP-NOW. The site has a page for the Termbeat wall.
 
 2026-12-23, v2026.12.23. Added Fold Wall. One sheet of folded paper from the fold pattern generator runs across a wall of screens, and any deck with touch spins, tilts, stretches, sizes and folds it on all of them at once over ESP-NOW. Boards without touch get their own installer on the site.
