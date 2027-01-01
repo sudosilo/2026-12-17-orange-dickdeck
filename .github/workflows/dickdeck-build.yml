@@ -285,12 +285,12 @@ jobs:
             games/termbeat
           ls -la build-tbscreen
 
-      # SKY STACK EDIT: built for a deck game slot and as a program of its own for the plain screens
-      - name: Compile Sky Stack
+      # SKY STACK EDIT: built for the deck's big slot and as a program of its own for the plain screens
+      - name: Compile Sky Stack for the big slot
         run: |
           arduino-cli compile \
             --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
-            --build-property upload.maximum_size=524288 \
+            --build-property upload.maximum_size=1572864 \
             --output-dir build-ss \
             games/skystack
           ls -la build-ss
