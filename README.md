@@ -6,6 +6,6 @@ A web page installs the deck system over USB, then sends games to the deck one a
 
 Live at sudosilo.github.io/2026-12-17-orange-dickdeck/
 
-Latest change. 2026-12-30, v2026.12.30. Added Dick Print, business cards on the spot. Pick a card on the deck and a Kodak Mini 2 Retro prints it over Bluetooth, with no phone and no Kodak app. A new page loads the cards over USB. It runs in the big slot, or on a touch board by itself.
+Latest change. 2026-12-31, v2026.12.31. The emulator has a Dark deck button. It shows the menu and every game in one color on black, with five colors, two, four or smooth shades, a flip and a backlight slider. It is for trying the look out, the deck itself is unchanged.
 
 See CHANGELOG.md for the full history.

@@ -23,6 +23,11 @@
   #dot { position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; margin: -21px; border-radius: 50%; background: #ffaa3c; border: 2px solid #e84828; pointer-events: none; }
   #low { display: flex; gap: 16px; align-items: center; justify-content: center; margin-top: 12px; }
   #low .col { display: flex; flex-direction: column; gap: 8px; }
+  #shell.dark { background: #26262b; border-color: #0e0e10; }
+  #shell.dark canvas { background: #000; }
+  #ink button { width: 48px; padding: 0; border-color: #26262b; }
+  #ink button.on { outline: 4px solid #e84828; outline-offset: 2px; }
+  #glow { width: 180px; height: 48px; accent-color: #e84828; }
   #msg { min-height: 22px; margin: 8px 0 0; color: #786e6e; font-size: 14px; }
 </style>
 </head>
@@ -43,6 +48,16 @@
     <button id="card">Pull the card out</button>
     <button id="video" hidden>PICK VIDEO</button>
     <button id="addcard" hidden>ADD A CARD</button>
+  </div>
+  <!-- ORANGE PHONE EDIT: a one color, low light deck to try ideas on -->
+  <div class="row"><button id="dark" aria-pressed="false">Dark deck</button></div>
+  <div id="darkset" hidden>
+    <div class="row" id="ink"></div>
+    <div class="row">
+      <button id="shades"></button>
+      <button id="flip">Flip light and dark</button>
+    </div>
+    <div class="row"><label for="glow" id="glowname"></label><input id="glow" type="range" min="5" max="100" step="5"></div>
   </div>
   <input id="file" type="file" accept="video/*,.webm,.mp4,.mkv" hidden>
   <input id="cardfile" type="file" accept="image/*" multiple hidden>
@@ -91,6 +106,49 @@
   fit();
   await deck.reset();
 
+  // ---------- ORANGE PHONE EDIT: the dark deck. The games draw in color as always and the picture is turned into one ink on black ----------
+  const INKS = [["Amber", "#ffb000"], ["Green", "#3dff6e"], ["Ice blue", "#7fd4ff"], ["Red", "#ff4a30"], ["Paper white", "#f4efe2"]];
+  const SHADES = [[2, "Two shades"], [4, "Four shades"], [256, "Smooth shades"]];
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const LUMA = new Uint8Array(65536);
+  for (let p = 0; p < 65536; p++) LUMA[p] = Math.round((p >> 11) * 255 / 31 * 0.3 + (p >> 5 & 63) * 255 / 63 * 0.59 + (p & 31) * 255 / 31 * 0.11);
+  const look = { on: false, ink: 0, shades: 1, flip: false, glow: 50 };
+  try { Object.assign(look, JSON.parse(localStorage.getItem("deckLook"))); } catch (e) {}
+  const TINT = new Uint32Array(256);
+  let repaint = false, bright = 200, invert = true;
+  function darkPaint(f) {
+    // a bright picture gets turned over so its background goes black, a picture that is already dark stays
+    let sum = 0;
+    for (let i = 0; i < f.length; i += 7) sum += LUMA[f[i]];
+    bright += (sum / (f.length / 7) - bright) * 0.1;
+    if (bright > 140) invert = true; else if (bright < 105) invert = false;
+    const turn = invert !== look.flip, n = SHADES[look.shades][0], step = 255 / (n - 1);
+    for (let i = 0; i < f.length; i++) {
+      let v = LUMA[f[i]];
+      if (turn) v = 255 - v;
+      v = Math.max(0, Math.min(255, (v - 45) * 1.35));
+      if (n < 256) { const q = Math.floor(v / step + (BAYER[(Math.floor(i / 172) & 3) * 4 + (i % 172 & 3)] + 0.5) / 16); v = Math.min(n - 1, q) * step; }
+      px[i] = TINT[v | 0];
+    }
+  }
+  function setLook() {
+    const c = parseInt(INKS[look.ink][1].slice(1), 16);
+    for (let v = 0; v < 256; v++) TINT[v] = (255 << 24 | (c & 255) * v / 255 << 16 | (c >> 8 & 255) * v / 255 << 8 | (c >> 16) * v / 255) >>> 0;
+    $("dark").classList.toggle("on", look.on); $("dark").setAttribute("aria-pressed", look.on);
+    $("darkset").hidden = !look.on; $("shell").classList.toggle("dark", look.on);
+    [...$("ink").children].forEach((b, i) => { b.classList.toggle("on", i === look.ink); b.setAttribute("aria-pressed", i === look.ink); });
+    $("shades").textContent = SHADES[look.shades][1]; $("flip").classList.toggle("on", look.flip);
+    $("glow").value = look.glow; $("glowname").textContent = "Backlight " + look.glow + "%";
+    repaint = true;
+    try { localStorage.setItem("deckLook", JSON.stringify(look)); } catch (e) {}
+  }
+  INKS.forEach(([name, color], i) => { const b = document.createElement("button"); b.style.background = color; b.title = name; b.setAttribute("aria-label", name); b.onclick = () => { look.ink = i; setLook(); }; $("ink").append(b); });
+  $("dark").onclick = () => { look.on = !look.on; setLook(); };
+  $("shades").onclick = () => { look.shades = (look.shades + 1) % SHADES.length; setLook(); };
+  $("flip").onclick = () => { look.flip = !look.flip; setLook(); };
+  $("glow").oninput = () => { look.glow = +$("glow").value; setLook(); };
+  setLook();
+
   // ---------- screen ----------
   let last = performance.now(), fault = "";
   function draw(now) {
@@ -99,8 +157,9 @@
     last = now;
     deck.step(ms);
     if (mellow && deck.ex && now - heardAt > 100) { heardAt = now; deck.send("EM1 S " + mellow.state()); }
-    if (deck.fresh) { deck.fresh = false; const f = deck.frame; for (let i = 0; i < px.length; i++) px[i] = COLOR[f[i]]; ctx.putImageData(img, 0, 0); }
-    cv.style.filter = deck.light >= 255 ? "" : `brightness(${0.35 + 0.65 * deck.light / 255})`;
+    if (deck.fresh || repaint) { deck.fresh = repaint = false; const f = deck.frame; if (look.on) darkPaint(f); else for (let i = 0; i < px.length; i++) px[i] = COLOR[f[i]]; ctx.putImageData(img, 0, 0); }
+    const level = look.on ? Math.pow(look.glow / 100 * deck.light / 255, 1 / 2.2) : deck.light >= 255 ? 1 : 0.35 + 0.65 * deck.light / 255;
+    cv.style.filter = level >= 1 ? "" : `brightness(${level.toFixed(3)})`;
     if (deck.fault !== fault) { fault = deck.fault; if (fault) say(fault); }
   }
   requestAnimationFrame(draw);
