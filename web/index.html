@@ -128,6 +128,17 @@
     <div class="log" id="tbLog"></div>
   </div>
 
+  <!-- SKY STACK EDIT: one apartment tower across five screens -->
+  <div class="card">
+    <h2>Sky Stack screens</h2>
+    <p>For the boards without touch. Plug one in with the same BOOT steps, press INSTALL ON A SCREEN, then do the next one. It replaces what is on that board. Dick Decks get Sky Stack from the games list instead.</p>
+    <p>Stack five screens sideways and turn them on. They pick free floors by themselves, roof on top and lobby at the bottom. A short press on BOOT moves a screen to the next floor and keeps it there.</p>
+    <button id="ssBtn">INSTALL ON A SCREEN</button>
+    <a href="skystack-wall.html" style="display:inline-block;margin-left:8px;padding:12px 20px;border-radius:10px;border:2px solid #e84828;background:#fff;color:#e84828;text-decoration:none">TRY IT HERE</a>
+    <div class="bar" id="ssBar"><i></i></div>
+    <div class="log" id="ssLog"></div>
+  </div>
+
   <div class="card">
     <h2>Unlock a game</h2>
     <p>Paid games need a license key from the Gumroad receipt. Send Key Ring to the deck, open Key Ring on the deck, leave it plugged in, then fill this in and press UNLOCK. The deck joins the Wi-Fi network and checks the key with Gumroad. A key unlocks one deck.</p>
@@ -194,6 +205,8 @@
     { name: "Fold Wall", letter: "W", color: "#0088c2", url: "games/foldwall.bin", blurb: "One sheet of folded paper across a whole wall of screens. Spin, tilt, stretch, shrink and fold it from this deck and every screen moves with it. Put the wall screen program on the other boards below. Goes in the big slot." },
     // ORANGE PHONE EDIT
     { name: "Termbeat", letter: "T", color: "#2b5d4e", url: "games/termbeat.bin", blurb: "A wall of fake terminals that all type on the same beat. Every deck picks its own skin. Tap the beat on any deck, or let a song from the Termbeat page drive it over the USB-C cable. Goes in the big slot." },
+    // SKY STACK EDIT
+    { name: "Sky Stack", letter: "S", color: "#b8573f", url: "games/skystack.bin", blurb: "A tiny apartment tower across five screens, held sideways. Shutter doors open, tenants wave, water plants and shake rugs, and an elevator rides from screen to screen. Put the screen program on the other boards below." },
     // PURPLE EDIT
     { name: "Dick Print", letter: "D", color: "#ffaa3c", url: "games/dickprint.bin", blurb: "Business cards on the spot. Pick one, tap PRINT, and a Kodak Mini 2 Retro prints it over Bluetooth with no phone. Load your cards from the Dick Print page below. Needs a memory card. Goes in the big slot." },
     // GREEN PHONE EDIT: the video is picked here, packed in this browser and goes to the deck inside the player
@@ -345,6 +358,7 @@
   }
   screenInstaller("foldBtn", "foldBar", "foldLog", "foldscreen", "Fold Wall");
   screenInstaller("tbBtn", "tbBar", "tbLog", "termbeatscreen", "Termbeat");
+  screenInstaller("ssBtn", "ssBar", "ssLog", "skystackscreen", "Sky Stack");
   screenInstaller("dpBtn", "dpBar", "dpLog", "dickprintboard", "Dick Print", "board. Now press LOAD CARDS.");
 
   // GREEN PHONE EDIT: picks a video file and packs it into the player, ready for SEND TO DECK

@@ -1,3 +1,5 @@
+2026-12-31, v2026.12.31b. Added Sky Stack, a tiny apartment tower across five screens held sideways. Shutter doors open on their own, tenants wave, water plants and shake rugs, a cat or a bird comes out, pigeons land on the roof and an elevator rides from screen to screen, hidden under each bezel on the way. Every screen draws the same scene from one clock shared over ESP-NOW and shows only its own floor. Screens pick free floors by themselves and a short press on BOOT moves one. Boards without touch get their own installer on the site, and a new page runs five screens in the browser.
+
 2026-12-31, v2026.12.31. The emulator has a Dark deck button. It shows the menu and every game in one color on black, with five colors, two, four or smooth shades, a flip and a backlight slider. It is for trying the look out, the deck itself is unchanged.
 
 2026-12-30, v2026.12.30. Added Dick Print, business cards on the spot. Pick a card on the deck and a Kodak Mini 2 Retro prints it over Bluetooth, with no phone and no Kodak app. A new page loads the cards over USB. It runs in the big slot, or on a touch board by itself.

@@ -285,6 +285,24 @@ jobs:
             games/termbeat
           ls -la build-tbscreen
 
+      # SKY STACK EDIT: built for a deck game slot and as a program of its own for the plain screens
+      - name: Compile Sky Stack
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,FlashSize=8M \
+            --build-property upload.maximum_size=524288 \
+            --output-dir build-ss \
+            games/skystack
+          ls -la build-ss
+
+      - name: Compile Sky Stack for the plain screens
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,PartitionScheme=huge_app \
+            --output-dir build-ssscreen \
+            games/skystack
+          ls -la build-ssscreen
+
       # PURPLE EDIT: one build does both jobs, the big slot and a touch board of its own
       - name: Compile Dick Print for the big slot
         run: |
@@ -347,6 +365,11 @@ jobs:
           cp build-tbscreen/termbeat.ino.partitions.bin site/termbeatscreen/partitions.bin
           cp build-tbscreen/termbeat.ino.bin site/termbeatscreen/app.bin
           cp build-dp/dickprint.ino.bin site/games/dickprint.bin
+          cp build-ss/skystack.ino.bin site/games/skystack.bin
+          mkdir -p site/skystackscreen
+          cp build-ssscreen/skystack.ino.bootloader.bin site/skystackscreen/bootloader.bin
+          cp build-ssscreen/skystack.ino.partitions.bin site/skystackscreen/partitions.bin
+          cp build-ssscreen/skystack.ino.bin site/skystackscreen/app.bin
           mkdir -p site/dickprintboard
           cp build-dp/dickprint.ino.bootloader.bin site/dickprintboard/bootloader.bin
           cp build-dp/dickprint.ino.partitions.bin site/dickprintboard/partitions.bin

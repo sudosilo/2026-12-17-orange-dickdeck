@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<!-- SKY STACK EDIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="only light">
+<title>Sky Stack on five screens</title>
+<style>
+  :root { color-scheme: only light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e6f2f7; color: #1d2a33; font: 16px/1.4 system-ui, sans-serif; }
+  main { max-width: min(460px, 100%); margin: 0 auto; padding: 12px 12px 120px; }
+  #tower { display: grid; gap: 5px; }
+  .mod { background: #141518; border-radius: 9px; padding: 6px 8px; }
+  canvas { display: block; width: 100%; height: auto; border-radius: 3px; background: #fff; touch-action: none; cursor: pointer; image-rendering: pixelated; }
+  p { margin: 10px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <div id="tower" aria-label="Five screens stacked into one apartment tower running Sky Stack"></div>
+  <p id="msg" role="status">Five copies of the real deck program, one floor each. Tap a screen for its settings.</p>
+</main>
+<script type="module">
+  // five copies of the real deck program, passing the same radio packets the boards would
+  import { Deck } from "./emulator.js";
+  const COLOR = new Uint32Array(65536);
+  for (let p = 0; p < 65536; p++) COLOR[p] = (255 << 24 | Math.round((p & 31) * 255 / 31) << 16 | Math.round((p >> 5 & 63) * 255 / 63) << 8 | Math.round((p >> 11) * 255 / 31)) >>> 0;
+  const program = { id: "skystack", name: "Sky Stack", size: 0 };
+  const code = fetch("emulator/skystack.wasm", { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error("missing"); return r.arrayBuffer(); }).then((b) => WebAssembly.compile(b));
+  code.catch(() => {});
+  const boards = window.boards = [];
+  class Board extends Deck {
+    constructor(i) {
+      super("", [program], { air: (m) => { for (const b of boards) if (b !== this && b.ex) b.air.push(m); } });
+      this.id = 0x100 + i * 7; this.boot = -1;
+      // each screen starts on its own floor, top to bottom
+      const kept = new Map([["skystack/floor", new Uint8Array([i])]]);
+      this.set = { get: (k) => kept.get(k) || null, set: (k, d) => { d ? kept.set(k, d) : kept.delete(k); } };
+      const box = document.createElement("div");
+      box.className = "mod";
+      const cv = this.cv = document.createElement("canvas");
+      cv.width = 320; cv.height = 172;
+      this.ctx = cv.getContext("2d"); this.img = this.ctx.createImageData(320, 172); this.px = new Uint32Array(this.img.data.buffer);
+      box.append(cv);
+      document.getElementById("tower").append(box);
+      const at = (v, n) => Math.max(0, Math.min(n - 1, Math.floor(v * n)));
+      // the game draws sideways, so a spot on this picture goes back to the upright screen
+      const spot = (e) => { const r = cv.getBoundingClientRect(); const x = at((e.clientX - r.left) / r.width, 320), y = at((e.clientY - r.top) / r.height, 172); return { x: 171 - y, y: x }; };
+      let finger = null;
+      cv.onpointerdown = (e) => { if (e.button || finger !== null) return; e.preventDefault(); finger = e.pointerId; cv.setPointerCapture(finger); this.touch([spot(e)]); };
+      cv.onpointermove = (e) => { if (e.pointerId === finger) this.touch([spot(e)]); };
+      cv.onpointerup = cv.onpointercancel = (e) => { if (e.pointerId === finger) { finger = null; this.touch([]); } };
+      cv.oncontextmenu = (e) => e.preventDefault();
+    }
+    module() { return code; }
+    show() {
+      if (!this.fresh) return;
+      this.fresh = false;
+      const f = this.frame, px = this.px;
+      for (let y = 0; y < 172; y++) for (let x = 0; x < 320; x++) px[y * 320 + x] = COLOR[f[x * 172 + 171 - y]];
+      this.ctx.putImageData(this.img, 0, 0);
+    }
+  }
+  for (let i = 0; i < 5; i++) boards.push(new Board(i));
+  try {
+    await code;
+    for (const b of boards) await b.reset();
+    let last = performance.now();
+    requestAnimationFrame(function draw(now) {
+      requestAnimationFrame(draw);
+      const ms = Math.min(50, now - last);
+      last = now;
+      for (let t = 0; t < ms; t += 5) for (const b of boards) b.step(Math.min(5, ms - t));
+      for (const b of boards) b.show();
+    });
+  } catch (e) { document.getElementById("msg").textContent = "The tower could not load. Check the connection and open the page again."; }
+</script>
+</body>
+</html>
